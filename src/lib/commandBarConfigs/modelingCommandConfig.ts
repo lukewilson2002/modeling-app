@@ -2161,7 +2161,14 @@ export const modelingMachineCommandConfig: StateMachineCommandSetConfig<
           objects: {
             inputType: 'selection',
             validation: validateSolidEdgeSelectionArg('objects'),
-            selectionTypes: ['cap', 'wall', 'edgeCut', 'segment', 'sweepEdge'],
+            selectionTypes: [
+              'cap',
+              'wall',
+              'edgeCut',
+              'segment',
+              'sweepEdge',
+              'enginePrimitiveEdge',
+            ],
             multiple: true,
             required: true,
             hidden: isEditingNodeSelection,
@@ -2172,6 +2179,11 @@ export const modelingMachineCommandConfig: StateMachineCommandSetConfig<
             defaultValue: undefined,
           },
           ...gdtFrameArgOverrides,
+          framePosition: { defaultValue: undefined },
+          framePlane: {
+            ...gdtFrameDisplayArgOverrides.framePlane,
+            defaultValue: undefined,
+          },
         },
       }
     ),
