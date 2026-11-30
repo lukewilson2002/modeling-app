@@ -172,7 +172,7 @@ import { exportMake } from '@src/lib/exportMake'
 import { exportSave } from '@src/lib/exportSave'
 import { toProjectRelativePath, webSafePathSplit } from '@src/lib/paths'
 import { toPlaneName } from '@src/lib/planes'
-import type { Project } from '@src/lib/project'
+import type { LegacyProjectMetadata } from '@src/lib/project'
 import { sanitizeProjectName } from '@src/lib/projectName'
 import type RustContext from '@src/lib/rustContext'
 import {
@@ -305,7 +305,7 @@ async function enterSketchSolveFromSketchBlockArtifact({
   kclManager: KclManager
   rustContext: RustContext
   engineCommandManager: ConnectionManager
-  projectRef?: { current: Project | undefined }
+  projectRef?: { current: LegacyProjectMetadata | undefined }
   wasmInstance: ModuleType
   signal?: AbortSignal
 }): Promise<{
@@ -3194,7 +3194,7 @@ export const modelingMachine = setup({
               rustContext: RustContext
               engineCommandManager: ConnectionManager
               wasmInstance: ModuleType
-              projectRef?: { current: Project | undefined }
+              projectRef?: { current: LegacyProjectMetadata | undefined }
             }
           | undefined
       }): Promise<{
@@ -3496,7 +3496,7 @@ export const modelingMachine = setup({
               kclManager: KclManager
               rustContext: RustContext
               engineCommandManager: ConnectionManager
-              projectRef?: { current: Project | undefined }
+              projectRef?: { current: LegacyProjectMetadata | undefined }
             }
           | undefined
       }): Promise<{
