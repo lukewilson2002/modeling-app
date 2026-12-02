@@ -338,6 +338,34 @@ describe('Zookeeper session controller', () => {
     vi.restoreAllMocks()
   })
 
+  it('keeps the socket alive while rebinding a returning project editor', async () => {
+    const h = createHarness()
+    const firstProcessor = workerMocks.processors[0]
+    const replacement = Object.create(h.kclManager) as typeof h.kclManager
+    replacement.engineCommandManager = {
+      ...h.kclManager.engineCommandManager,
+    }
+    h.executingEditor.value = replacement
+    h.actor.emit('ready', { awaitingResponse: true })
+
+    const rebind = h.controller.rebindEditor(
+      replacement as unknown as Parameters<
+        ZookeeperSessionController['rebindEditor']
+      >[0]
+    )
+    await flushPromises()
+    expect(firstProcessor?.dispose).not.toHaveBeenCalled()
+
+    h.actor.emit('ready', { awaitingResponse: false })
+    await rebind
+
+    expect(managerMocks.stop).not.toHaveBeenCalled()
+    expect(firstProcessor?.dispose).toHaveBeenCalledOnce()
+    expect(workerMocks.processors).toHaveLength(2)
+    h.actor.emit('ready', { lastMessageId: 99 })
+    expect(workerMocks.processors[1]?.handleActorSnapshot).toHaveBeenCalled()
+  })
+
   it.each(['local', 'cloud'] as const)(
     'keeps legacy content and history handling active for %s projects',
     async (storage) => {

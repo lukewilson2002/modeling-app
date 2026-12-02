@@ -98,19 +98,20 @@ test.describe(
         )
         await expect(copilot.placeHolderResponse).toBeVisible()
 
-        const zookeeperPaneButton = page.getByTestId(
-          `${DefaultLayoutPaneID.Zookeeper}-pane-button`
-        )
+        const zookeeperPaneButton = page.getByTestId('zookeeper-app-button')
         await toolbar.closePane(DefaultLayoutPaneID.Zookeeper)
-        await expect(
-          zookeeperPaneButton.locator('svg[aria-label="loading"]')
-        ).toBeVisible()
+        await expect(zookeeperPaneButton).toHaveAttribute(
+          'aria-label',
+          /conversation: working/
+        )
         expect(zookeeperConnectionCount).toBe(1)
         holdResponses = false
         releaseResponses()
-        await expect(
-          zookeeperPaneButton.locator('svg[aria-label="sparkles"]')
-        ).toBeVisible({ timeout: 30_000 })
+        await expect(zookeeperPaneButton).toHaveAttribute(
+          'aria-label',
+          /conversation: complete/,
+          { timeout: 30_000 }
+        )
         expect(zookeeperConnectionCount).toBe(1)
 
         await toolbar.openPane(DefaultLayoutPaneID.Code)

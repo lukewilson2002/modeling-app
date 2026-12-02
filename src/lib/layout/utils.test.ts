@@ -1,6 +1,7 @@
 import {
   DefaultLayoutPaneID,
   DefaultLayoutToolbarID,
+  defaultLayoutConfig,
   exportModelAction,
   exportProjectArchiveAction,
   featureTreePaneConfig,
@@ -381,6 +382,52 @@ describe('Layout utils', () => {
   })
 
   describe('persisted layout migrations', () => {
+    it('moves a saved Zookeeper pane into the app shell layout', () => {
+      const legacy = structuredClone(defaultLayoutConfig)
+      if (legacy.type !== LayoutType.Splits) {
+        throw new Error('Expected a split layout')
+      }
+      const [scene, tools] = legacy.children
+      if (!scene || !tools || tools.type !== LayoutType.Panes) {
+        throw new Error('Expected the modeling scene and tool pane')
+      }
+      tools.side = 'inline-start'
+      legacy.children = [
+        tools,
+        scene,
+        {
+          id: DefaultLayoutToolbarID.Right,
+          label: 'Zookeeper',
+          type: LayoutType.Panes,
+          side: 'inline-end',
+          activeIndices: [0],
+          sizes: [100],
+          splitOrientation: 'block',
+          children: [
+            {
+              id: DefaultLayoutPaneID.Zookeeper,
+              label: 'Zookeeper',
+              type: LayoutType.Simple,
+              areaType: AreaType.Zookeeper,
+              icon: 'sparkles',
+            },
+          ],
+        },
+      ]
+      legacy.sizes = [0, 50, 50]
+      const migrated = parseLayoutWithMigrations({
+        version: 'v5',
+        layout: legacy,
+      })
+
+      expect(migrated).not.toBeInstanceOf(Error)
+      expect(migrated).toHaveProperty('version', LATEST_LAYOUT_VERSION)
+      expect(migrated).toHaveProperty('layout.children.length', 2)
+      expect(migrated).toHaveProperty('layout.children.0.id', 'modeling-scene')
+      expect(migrated).toHaveProperty('layout.children.1.side', 'inline-end')
+      expect(JSON.stringify(migrated)).not.toContain('"areaType":"ttc"')
+    })
+
     it('adds the bodies list split around a v2 feature tree pane', () => {
       const migrated = parseLayoutWithMigrations({
         version: 'v2',

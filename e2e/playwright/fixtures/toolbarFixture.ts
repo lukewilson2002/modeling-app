@@ -282,12 +282,33 @@ export class ToolbarFixture {
   }
 
   async closePane(paneId: DefaultLayoutPaneID) {
+    if (paneId === DefaultLayoutPaneID.Zookeeper) {
+      const button = this.page.getByTestId('zookeeper-app-button')
+      if ((await button.getAttribute('aria-pressed')) === 'true') {
+        await button.click()
+      }
+      return
+    }
     return closePane(this.page, paneId + SIDEBAR_BUTTON_SUFFIX)
   }
   async openPane(paneId: DefaultLayoutPaneID) {
+    if (paneId === DefaultLayoutPaneID.Zookeeper) {
+      const button = this.page.getByTestId('zookeeper-app-button')
+      if ((await button.getAttribute('aria-pressed')) !== 'true') {
+        await button.click()
+      }
+      return
+    }
     return openPane(this.page, paneId + SIDEBAR_BUTTON_SUFFIX)
   }
   async checkIfPaneIsOpen(paneId: DefaultLayoutPaneID) {
+    if (paneId === DefaultLayoutPaneID.Zookeeper) {
+      return (
+        (await this.page
+          .getByTestId('zookeeper-app-button')
+          .getAttribute('aria-pressed')) === 'true'
+      )
+    }
     return checkIfPaneIsOpen(this.page, paneId + SIDEBAR_BUTTON_SUFFIX)
   }
 

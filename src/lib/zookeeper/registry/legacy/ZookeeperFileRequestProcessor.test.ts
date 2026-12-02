@@ -35,7 +35,12 @@ function setupProcessor(storage: 'local' | 'cloud') {
     default_file: '/workspace/demo/main.kcl',
     cloudProjectId: storage === 'cloud' ? 'remote' : undefined,
   } as Project
-  const state = { project, editorCurrent: true, sessionCurrent: true }
+  const state = {
+    project,
+    editorCurrent: true,
+    sessionCurrent: true,
+    background: false,
+  }
   const editor = {
     code: 'initial',
     path: '/workspace/demo/main.kcl',
@@ -68,6 +73,7 @@ function setupProcessor(storage: 'local' | 'cloud') {
   const processor = new ZookeeperFileRequestProcessor({
     getProject: () => state.project,
     isEditorCurrent: () => state.editorCurrent,
+    isBackground: () => state.background,
     isSessionCurrent: () => state.sessionCurrent,
     kclManager: editor as unknown as KclManager,
     history: history as unknown as ZookeeperEditPatchHistory,
@@ -162,6 +168,32 @@ function setupProcessor(storage: 'local' | 'cloud') {
 describe.each(['local', 'cloud'] as const)('legacy edits (%s)', (storage) => {
   const setup = () => setupProcessor(storage)
 
+  it('routes concurrent conversation edits to their own project roots', async () => {
+    const first = setup()
+    const second = setup()
+    first.state.editorCurrent = false
+    first.state.background = true
+    second.state.project = {
+      ...second.state.project,
+      path: '/workspace/other',
+      default_file: '/workspace/other/main.kcl',
+    }
+    second.editor.path = '/workspace/other/main.kcl'
+
+    first.enqueue(1)
+    second.enqueue(1, { activePath: '/workspace/other/main.kcl' })
+    await Promise.all([first.idle(), second.idle()])
+
+    expect(first.applyEdits.mock.calls[0]?.[0]).toBe('/workspace/demo')
+    expect(first.applyEdits.mock.calls[0]?.[1]).toEqual([
+      { path: '/workspace/demo/main.kcl', contents: 'edit-1' },
+    ])
+    expect(second.applyEdits.mock.calls[0]?.[0]).toBe('/workspace/other')
+    expect(second.applyEdits.mock.calls[0]?.[1]).toEqual([
+      { path: '/workspace/other/main.kcl', contents: 'edit-1' },
+    ])
+  })
+
   it('applies streamed content once even when actor snapshots repeat', async () => {
     const s = setup()
     const snapshot = s.receive(1)
@@ -179,6 +211,25 @@ describe.each(['local', 'cloud'] as const)('legacy edits (%s)', (storage) => {
         shouldExecute: false,
       })
     )
+    expect(s.onApplied).toHaveBeenCalledOnce()
+  })
+
+  it('writes to the conversation project while its editor is in the background', async () => {
+    const s = setup()
+    s.state.editorCurrent = false
+    s.state.background = true
+
+    s.enqueue(1)
+    await s.idle()
+
+    expect(s.applyEdits).toHaveBeenCalledWith(
+      '/workspace/demo',
+      [{ path: '/workspace/demo/main.kcl', contents: 'edit-1' }],
+      expect.any(Function)
+    )
+    expect(s.session.refreshProject).not.toHaveBeenCalled()
+    expect(s.editor.updateCodeEditor).not.toHaveBeenCalled()
+    expect(s.editor.scheduleCurrentCodeExecution).not.toHaveBeenCalled()
     expect(s.onApplied).toHaveBeenCalledOnce()
   })
 

@@ -112,13 +112,15 @@ function createController(
 ) {
   const dispose = vi.fn(() => disposal)
   const updateAuthToken = vi.fn()
+  const rebindEditor = vi.fn(async () => undefined)
   const controller = {
     dispose,
     projectPath,
+    rebindEditor,
     updateAuthToken,
   } as unknown as ZookeeperSessionController
 
-  return { controller, dispose, updateAuthToken }
+  return { controller, dispose, rebindEditor, updateAuthToken }
 }
 
 function createControllerLoader(
@@ -147,6 +149,7 @@ async function startRuntime(
 ) {
   const loader = createControllerLoader()
   const runtime = createZookeeperRuntime(services, loader.loadController)
+  runtime.start()
   await vi.waitFor(() => {
     expect(loader.createZookeeperSessionController).toHaveBeenCalledOnce()
   })
@@ -159,6 +162,7 @@ describe('Zookeeper runtime', () => {
     const { createZookeeperSessionController, loadController } =
       createControllerLoader()
     const runtime = createZookeeperRuntime(services, loadController)
+    runtime.start()
 
     await Promise.resolve()
     expect(loadController).not.toHaveBeenCalled()
@@ -185,6 +189,7 @@ describe('Zookeeper runtime', () => {
     projectFixture.executingEditor.value = undefined
     projectFixture.executingFileEntry.value = undefined
     const runtime = createZookeeperRuntime(services, loadController)
+    runtime.start()
 
     await Promise.resolve()
     expect(loadController).not.toHaveBeenCalled()
@@ -219,6 +224,7 @@ describe('Zookeeper runtime', () => {
       createControllerLoader()
     currentProject.value = {} as ZDSProject
     const runtime = createZookeeperRuntime(services, loadController)
+    runtime.start()
 
     await Promise.resolve()
     expect(runtime.currentProject.value).toBeUndefined()
@@ -253,7 +259,7 @@ describe('Zookeeper runtime', () => {
     await runtime.dispose()
   })
 
-  it('replaces the controller when the executing editor is replaced', async () => {
+  it('rebinds the conversation when the executing editor is replaced', async () => {
     const { projectFixture, services } = createServices()
     const { controllers, createZookeeperSessionController, runtime } =
       await startRuntime(services)
@@ -264,12 +270,11 @@ describe('Zookeeper runtime', () => {
     projectFixture.executingEditor.value = replacement
 
     await vi.waitFor(() => {
-      expect(controllers[0]?.dispose).toHaveBeenCalledOnce()
-      expect(createZookeeperSessionController).toHaveBeenCalledTimes(2)
+      expect(controllers[0]?.rebindEditor).toHaveBeenCalledWith(replacement)
     })
-    expect(createZookeeperSessionController).toHaveBeenLastCalledWith(
-      expect.objectContaining({ kclManager: replacement })
-    )
+    expect(controllers[0]?.dispose).not.toHaveBeenCalled()
+    expect(createZookeeperSessionController).toHaveBeenCalledOnce()
+    expect(runtime.session.value).toBe(controllers[0]?.controller)
 
     await runtime.dispose()
   })
@@ -345,6 +350,7 @@ describe('Zookeeper runtime', () => {
     const { createZookeeperSessionController, loadController } =
       createControllerLoader()
     const runtime = createZookeeperRuntime(services, loadController)
+    runtime.start()
 
     await vi.waitFor(() => {
       expect(createZookeeperSessionController).toHaveBeenCalledOnce()
@@ -362,6 +368,7 @@ describe('Zookeeper runtime', () => {
     const { createZookeeperSessionController, loadController } =
       createControllerLoader()
     const runtime = createZookeeperRuntime(services, loadController)
+    runtime.start()
 
     await Promise.resolve()
     expect(loadController).not.toHaveBeenCalled()
@@ -469,7 +476,7 @@ describe('Zookeeper runtime', () => {
     await runtime.dispose()
   })
 
-  it('stops a stale project and starts its replacement', async () => {
+  it('keeps the first project conversation running while starting another', async () => {
     const { currentProject, services, setSettingsProject } = createServices({
       projectPath: '/first',
     })
@@ -480,13 +487,37 @@ describe('Zookeeper runtime', () => {
     currentProject.value = createProject('/second').project
 
     await vi.waitFor(() => {
-      expect(controllers[0]?.dispose).toHaveBeenCalledOnce()
       expect(createZookeeperSessionController).toHaveBeenCalledTimes(2)
     })
+    expect(controllers[0]?.dispose).not.toHaveBeenCalled()
     expect(runtime.session.value).toBe(controllers[1]?.controller)
+    expect(runtime.sessions.value.map((entry) => entry.projectPath)).toEqual([
+      '/first',
+      '/second',
+    ])
 
     await runtime.dispose()
+    expect(controllers[0]?.dispose).toHaveBeenCalledOnce()
     expect(controllers[1]?.dispose).toHaveBeenCalledOnce()
+  })
+
+  it('waits for another runtime to release the same project write lock', async () => {
+    const { services } = createServices()
+    const first = await startRuntime(services)
+    const secondLoader = createControllerLoader()
+    const second = createZookeeperRuntime(services, secondLoader.loadController)
+    second.start()
+
+    await Promise.resolve()
+    expect(secondLoader.createZookeeperSessionController).not.toHaveBeenCalled()
+
+    await first.runtime.dispose()
+    await vi.waitFor(() => {
+      expect(
+        secondLoader.createZookeeperSessionController
+      ).toHaveBeenCalledOnce()
+    })
+    await second.dispose()
   })
 
   it('waits for a shared editor to drain before starting another project', async () => {
@@ -498,6 +529,7 @@ describe('Zookeeper runtime', () => {
         index === 0 ? drain.promise : Promise.resolve()
       )
     const runtime = createZookeeperRuntime(services, loadController)
+    runtime.start()
 
     await vi.waitFor(() => {
       expect(createZookeeperSessionController).toHaveBeenCalledOnce()
@@ -539,6 +571,7 @@ describe('Zookeeper runtime', () => {
     )
     const loadController = vi.fn(() => controllerModule.promise)
     const runtime = createZookeeperRuntime(services, loadController)
+    runtime.start()
 
     await Promise.resolve()
     expect(loadController).toHaveBeenCalledOnce()
@@ -566,6 +599,7 @@ describe('Zookeeper runtime', () => {
         .mockRejectedValueOnce(new Error('second load failed'))
         .mockResolvedValue({ createZookeeperSessionController })
       const runtime = createZookeeperRuntime(services, loadController)
+      runtime.start()
 
       await vi.advanceTimersByTimeAsync(0)
       expect(loadController).toHaveBeenCalledOnce()
@@ -596,6 +630,7 @@ describe('Zookeeper runtime', () => {
       const { services } = createServices()
       const loadController = vi.fn().mockRejectedValue(new Error('load failed'))
       const runtime = createZookeeperRuntime(services, loadController)
+      runtime.start()
 
       await vi.advanceTimersByTimeAsync(0)
       expect(loadController).toHaveBeenCalledOnce()
@@ -622,6 +657,7 @@ describe('Zookeeper runtime', () => {
         createZookeeperSessionController: firstFactory,
       }))
     )
+    firstRuntime.start()
 
     await vi.waitFor(() => expect(firstFactory).toHaveBeenCalledOnce())
     projectFixture.kclManager.path = '/second/main.kcl'
@@ -646,6 +682,7 @@ describe('Zookeeper runtime', () => {
       services,
       secondLoader.loadController
     )
+    secondRuntime.start()
     await Promise.resolve()
     await Promise.resolve()
 
@@ -671,6 +708,7 @@ describe('Zookeeper runtime', () => {
       services,
       firstLoader.loadController
     )
+    firstRuntime.start()
 
     await vi.waitFor(() => {
       expect(
@@ -684,6 +722,7 @@ describe('Zookeeper runtime', () => {
       services,
       secondLoader.loadController
     )
+    secondRuntime.start()
     await Promise.resolve()
     expect(secondLoader.loadController).not.toHaveBeenCalled()
 
