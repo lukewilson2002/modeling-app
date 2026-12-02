@@ -1,4 +1,5 @@
 import { withHomeProjectActionStatus } from '@src/lib/homeProjectActions'
+import { readProjectConversationOverview } from '@src/lib/zookeeper/projectConversationOverview'
 import AppProjectCard from '@src/components/AppProjectCard/AppProjectCard'
 import { PATHS } from '@src/lib/paths'
 import type { ProjectStatus } from '@src/hooks/useProjectStatus'
@@ -38,6 +39,13 @@ import {
 } from 'vitest'
 
 const environment = vi.hoisted(() => ({ projectShellEnabled: true }))
+
+vi.mock('@src/lib/zookeeper/projectConversationOverview', () => ({
+  readProjectConversationOverview: vi.fn().mockResolvedValue({
+    conversationIds: [],
+    summaries: new Map(),
+  }),
+}))
 
 const fileOperations = {
   stat: vi.fn().mockResolvedValue({}),
@@ -212,16 +220,37 @@ function submitRenameProject() {
 }
 
 describe('ProjectCard', () => {
+  test('shows recent saved conversation summaries below the project thumbnail', async () => {
+    const olderId = '11111111-1111-4111-8111-111111111111'
+    const newerId = '22222222-2222-4222-8222-222222222222'
+    vi.mocked(readProjectConversationOverview).mockResolvedValueOnce({
+      conversationIds: [olderId, newerId],
+      summaries: new Map([
+        [olderId, 'Make it blue'],
+        [newerId, 'Change to 9 mm'],
+      ]),
+    })
+
+    renderProjectCard({ density: 'compact' })
+
+    const summaries = await screen.findByRole('list', {
+      name: 'Recent conversation summaries',
+    })
+    expect(within(summaries).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Change to 9 mm',
+      'Make it blue',
+    ])
+  })
+
   beforeEach(() => {
     environment.projectShellEnabled = true
     vi.clearAllMocks()
     fileOperations.readFile.mockResolvedValue(new Uint8Array())
     createObjectURLMock = vi.fn(() => 'blob:thumbnail')
     revokeObjectURLMock = vi.fn()
-    vi.stubGlobal('URL', {
-      ...URL,
-      createObjectURL: createObjectURLMock,
-      revokeObjectURL: revokeObjectURLMock,
+    vi.stubGlobal('URL', class extends NativeURL {
+      static createObjectURL = createObjectURLMock
+      static revokeObjectURL = revokeObjectURLMock
     })
     intersectionObservers.clear()
     vi.stubGlobal(

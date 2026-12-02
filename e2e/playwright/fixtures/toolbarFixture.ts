@@ -283,31 +283,29 @@ export class ToolbarFixture {
 
   async closePane(paneId: DefaultLayoutPaneID) {
     if (paneId === DefaultLayoutPaneID.Zookeeper) {
-      const button = this.page.getByTestId('zookeeper-app-button')
-      if ((await button.getAttribute('aria-pressed')) === 'true') {
-        await button.click()
-      }
+      const selected = this.page
+        .getByTestId('zookeeper-active-project')
+        .locator('[data-testid="zookeeper-conversation-row"][aria-pressed="true"]')
+      if (await selected.count()) await selected.first().click()
       return
     }
     return closePane(this.page, paneId + SIDEBAR_BUTTON_SUFFIX)
   }
   async openPane(paneId: DefaultLayoutPaneID) {
     if (paneId === DefaultLayoutPaneID.Zookeeper) {
-      const button = this.page.getByTestId('zookeeper-app-button')
-      if ((await button.getAttribute('aria-pressed')) !== 'true') {
-        await button.click()
-      }
+      const project = this.page.getByTestId('zookeeper-active-project').first()
+      const selected = project.locator('[data-testid="zookeeper-conversation-row"][aria-pressed="true"]')
+      if (await selected.count()) return
+      const conversation = project.getByTestId('zookeeper-conversation-row').first()
+      if (await conversation.count()) await conversation.click()
+      else await project.getByRole('button', { name: /New conversation in/ }).click()
       return
     }
     return openPane(this.page, paneId + SIDEBAR_BUTTON_SUFFIX)
   }
   async checkIfPaneIsOpen(paneId: DefaultLayoutPaneID) {
     if (paneId === DefaultLayoutPaneID.Zookeeper) {
-      return (
-        (await this.page
-          .getByTestId('zookeeper-app-button')
-          .getAttribute('aria-pressed')) === 'true'
-      )
+      return (await this.page.locator('[data-testid="zookeeper-conversation-row"][aria-pressed="true"]').count()) > 0
     }
     return checkIfPaneIsOpen(this.page, paneId + SIDEBAR_BUTTON_SUFFIX)
   }

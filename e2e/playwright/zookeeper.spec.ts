@@ -98,18 +98,20 @@ test.describe(
         )
         await expect(copilot.placeHolderResponse).toBeVisible()
 
-        const zookeeperPaneButton = page.getByTestId('zookeeper-app-button')
+        const zookeeperPaneButton = page
+          .getByTestId('zookeeper-conversation-row')
+          .filter({ hasText: 'make a 10x10x10cm cube' })
         await toolbar.closePane(DefaultLayoutPaneID.Zookeeper)
         await expect(zookeeperPaneButton).toHaveAttribute(
           'aria-label',
-          /conversation: working/
+          /working/
         )
         expect(zookeeperConnectionCount).toBe(1)
         holdResponses = false
         releaseResponses()
         await expect(zookeeperPaneButton).toHaveAttribute(
           'aria-label',
-          /conversation: complete/,
+          /complete/,
           { timeout: 30_000 }
         )
         expect(zookeeperConnectionCount).toBe(1)
@@ -202,17 +204,25 @@ test.describe(
             0
           )
           await expect(copilot.clearChatButton).not.toBeVisible()
-          await expect(page.getByTestId('zookeeper-app-button')).toHaveCount(2)
+          const previousConversation = page
+            .getByTestId('zookeeper-conversation-row')
+            .filter({ hasText: 'This is a test prompt' })
+          await expect(previousConversation).toBeVisible()
 
-          await page.getByTestId('zookeeper-app-button').nth(1).click()
+          await previousConversation.click()
           await expect(
             page.getByTestId('ml-request-chat-bubble')
-          ).toContainText('This is a test prompt')
+          ).toContainText('This is a test prompt', { timeout: 30_000 })
         })
 
         await test.step('Return to Home without a modeling rail', async () => {
-          await page.getByRole('link', { name: 'Projects', exact: true }).click()
+          await page.getByRole('link', { name: 'Project Home' }).click()
           await expect(page.getByTestId('home-section')).toBeVisible()
+          await expect(
+            page.getByRole('list', { name: 'Recent conversation summaries' })
+              .filter({ hasText: 'This is a test prompt' })
+              .first()
+          ).toBeVisible()
           await expect(
             page.getByRole('complementary', {
               name: 'Zookeeper conversations',

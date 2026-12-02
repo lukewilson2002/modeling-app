@@ -45,6 +45,12 @@ const ZookeeperAppRail = lazy(async () => {
   )
   return { default: ZookeeperAppRail }
 })
+const ZookeeperWorkspace = lazy(async () => {
+  const { ZookeeperWorkspace } = await import(
+    '@src/lib/zookeeper/components/ZookeeperAppRail'
+  )
+  return { default: ZookeeperWorkspace }
+})
 type ZookeeperRuntimeServices = {
   auth: ReadonlySignal<AuthRegistryService | undefined>
   billing: ReadonlySignal<BillingRegistryService | undefined>
@@ -492,12 +498,24 @@ export const zookeeperRuntimeRegistryItem: Factory = defineFactory({
       ),
     })
     const railOpen = signal(false)
+    const selectedConversationKey = signal<string | undefined>(undefined)
     const AppRail = () => (
       <Suspense fallback={null}>
         <ZookeeperAppRail
           session={runtime.session}
           sessions={runtime.sessions}
           open={railOpen}
+          selectedKey={selectedConversationKey}
+        />
+      </Suspense>
+    )
+    const Workspace = () => (
+      <Suspense fallback={null}>
+        <ZookeeperWorkspace
+          session={runtime.session}
+          sessions={runtime.sessions}
+          open={railOpen}
+          selectedKey={selectedConversationKey}
         />
       </Suspense>
     )
@@ -508,6 +526,7 @@ export const zookeeperRuntimeRegistryItem: Factory = defineFactory({
           id: 'zookeeper',
           side: 'start' as const,
           Component: AppRail,
+          WorkspaceComponent: Workspace,
           open: () => {
             railOpen.value = true
           },

@@ -1,4 +1,5 @@
 import { useSignals } from '@preact/signals-react/runtime'
+import env, { getEnvironmentNameFromEnv } from '@src/env'
 import { PATHS } from '@src/lib/paths'
 import { getFileRoute } from '@src/lib/paths'
 import {
@@ -22,6 +23,7 @@ import {
   shouldPreserveRemoteOnHomeProjectDelete,
 } from '@src/lib/homeProjects'
 import { reportRejection, trap } from '@src/lib/trap'
+import { readProjectConversationOverview } from '@src/lib/zookeeper/projectConversationOverview'
 import { toSync } from '@src/lib/utils'
 import type { FileOperationsRegistryService } from '@src/registry/contracts/fileOperations'
 import type {
@@ -148,6 +150,40 @@ function useProjectThumbnailUrl(
   return imageUrl
 }
 
+function useProjectConversationSummaries(
+  projectPath: string | undefined,
+  fileOperations: Pick<FileOperationsRegistryService, 'readFile'>
+) {
+  const [summaries, setSummaries] = useState<string[]>([])
+  useEffect(() => {
+    if (!projectPath) {
+      setSummaries([])
+      return
+    }
+    let active = true
+    void readProjectConversationOverview(
+      fileOperations,
+      projectPath,
+      getEnvironmentNameFromEnv(env()) ?? ''
+    ).then((overview) => {
+      if (!active) return
+      setSummaries(
+        overview.conversationIds
+          .toReversed()
+          .flatMap((id) => {
+            const summary = overview.summaries.get(id)
+            return summary ? [summary] : []
+          })
+          .slice(0, 3)
+      )
+    }).catch(() => {
+      if (active) setSummaries([])
+    })
+    return () => { active = false }
+  }, [fileOperations, projectPath])
+  return summaries
+}
+
 function AppProjectCard({
   project,
   projectActions,
@@ -208,6 +244,10 @@ function AppProjectCard({
   const hasCloudSyncFailure = Boolean(showCloudSyncUi && project.syncFailure)
   const imageUrl = useProjectThumbnailUrl(
     hasLocalThumbnail || isInView ? project.thumbnail : undefined,
+    fileOperations
+  )
+  const conversationSummaries = useProjectConversationSummaries(
+    project.localProjectPath ?? project.projectPath,
     fileOperations
   )
   /** "Optimistic" in that it updates before any remote/cloud sync completes, and may be rolled back on failure to sync. */
@@ -422,6 +462,18 @@ function AppProjectCard({
             : 'never'}
         </span>
       </span>
+      {conversationSummaries.length > 0 && (
+        <ul
+          aria-label="Recent conversation summaries"
+          className="list-disc space-y-1 px-5 pb-1 text-xs text-chalkboard-80 dark:text-chalkboard-20"
+        >
+          {conversationSummaries.map((summary, index) => (
+            <li key={`${index}:${summary}`} className="truncate" title={summary}>
+              {summary}
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   ) : undefined
 

@@ -1,13 +1,19 @@
 import type { ReadonlySignal, Signal } from '@preact/signals-core'
 import { useSignals } from '@preact/signals-react/runtime'
 import { CustomIcon } from '@src/components/CustomIcon'
+import env, { getEnvironmentNameFromEnv } from '@src/env'
 import { useApp } from '@src/lib/boot'
+import { getHomeProjectDisplayName } from '@src/lib/homeProjects'
 import { getFileRoute, PATHS } from '@src/lib/paths'
 import type { ConversationStatus } from '@src/lib/zookeeper/conversationStatus'
+import { ProjectConversationList, type ProjectConversationRow } from '@src/lib/zookeeper/components/ProjectConversationList'
+import { readProjectConversationOverview, type ProjectConversationOverview } from '@src/lib/zookeeper/projectConversationOverview'
 import type { ZookeeperSessionController } from '@src/lib/zookeeper/registry/controller'
 import type { ZookeeperSessionEntry } from '@src/lib/zookeeper/registry/runtime'
+import { homeProjectActionsService, homeProjectEntriesFacet, type HomeProjectEntry } from '@src/registry/contracts/homeProjects'
+import type { FileOperationsRegistryService } from '@src/registry/contracts/fileOperations'
 import { routerService } from '@src/registry/contracts/router'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 const ZookeeperConversationPanel = lazy(async () => {
@@ -18,76 +24,61 @@ const ZookeeperConversationPanel = lazy(async () => {
 
 interface RailConversation {
   key: string
-  entry: ZookeeperSessionEntry
+  entry?: ZookeeperSessionEntry
+  project: HomeProjectEntry
+  projectPath: string
   conversationId?: string
   status: ConversationStatus | 'unknown'
   question?: string
   label: string
 }
 
-const VISIBLE_CONVERSATIONS = 5
-
 function conversationKey(projectPath: string, conversationId?: string) {
   return `${projectPath}:${conversationId ?? 'new'}`
 }
 
-function conversationsFor(entries: readonly ZookeeperSessionEntry[]) {
-  return entries.toReversed().flatMap((entry) => {
-    const controller = entry.controller
-    const currentId = controller.currentConversationId.value
-    const ids = controller.conversationIds.value.toReversed()
-    const allIds = currentId === undefined ? [undefined, ...ids] : ids
-    if (currentId !== undefined && !ids.includes(currentId)) {
-      allIds.unshift(currentId)
-    }
-    return allIds.map((conversationId, index): RailConversation => {
-      const isCurrent = conversationId === currentId
-      const previousStatus = conversationId
-        ? controller.conversationStatuses.value.get(conversationId)
-        : undefined
-      const previousQuestion = conversationId
-        ? controller.conversationQuestions.value.get(conversationId)
-        : undefined
-      const summary = conversationId
-        ? controller.conversationSummaries.value.get(conversationId)
-        : undefined
-      return {
-        key: conversationKey(entry.projectPath, conversationId),
-        entry,
-        conversationId,
-        status: isCurrent
-          ? controller.currentStatus.value
-          : (previousStatus ?? 'unknown'),
-        question: isCurrent
-          ? controller.currentQuestion.value
-          : previousQuestion,
-        label: summary
-          ? `${entry.projectName}: ${summary}`
-          : `${entry.projectName} conversation ${allIds.length - index}`,
-      }
-    })
-  })
+function projectPathFor(project: HomeProjectEntry) {
+  return project.localProjectPath ?? project.projectPath
 }
 
-function StatusMark({ status }: { status: RailConversation['status'] }) {
-  if (status === 'idle') {
-    return <CustomIcon name="sparkles" className="h-5 w-5" />
-  }
-  if (status === 'complete') {
-    return <CustomIcon name="checkmark" className="h-5 w-5" />
-  }
-  if (status === 'working') {
-    return (
-      <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-current" />
-    )
-  }
-  if (status === 'error') {
-    return <span className="text-xl font-semibold leading-none">!</span>
-  }
-  if (status === 'question') {
-    return <span className="text-xl leading-none">?</span>
-  }
-  return <span className="h-2.5 w-2.5 rounded-full border-2 border-current" />
+function conversationsFor(
+  project: HomeProjectEntry,
+  entry: ZookeeperSessionEntry | undefined,
+  saved: ProjectConversationOverview | undefined
+): RailConversation[] {
+  const projectPath = projectPathFor(project)
+  if (!projectPath) return []
+  const controller = entry?.controller
+  const currentId = controller?.currentConversationId.value
+  const ids = controller?.conversationIds.value ?? saved?.conversationIds ?? []
+  const allIds: (string | undefined)[] = [...ids].toReversed()
+  if (currentId && !allIds.includes(currentId)) allIds.unshift(currentId)
+  if (allIds.length === 0 && controller) allIds.push(undefined)
+  return allIds.map((conversationId, index) => {
+    const isCurrent = conversationId === currentId
+    const status = conversationId
+      ? controller?.conversationStatuses.value.get(conversationId)
+      : undefined
+    const question = conversationId
+      ? controller?.conversationQuestions.value.get(conversationId)
+      : undefined
+    const summary = conversationId
+      ? controller?.conversationSummaries.value.get(conversationId) ??
+        saved?.summaries.get(conversationId)
+      : undefined
+    return {
+      key: conversationKey(projectPath, conversationId),
+      entry,
+      project,
+      projectPath,
+      conversationId,
+      status: isCurrent
+        ? (controller?.currentStatus.value ?? 'unknown')
+        : (status ?? 'unknown'),
+      question: isCurrent ? controller?.currentQuestion.value : question,
+      label: summary || `Conversation ${allIds.length - index}`,
+    }
+  })
 }
 
 function questionChoices(question: string) {
@@ -102,38 +93,6 @@ function questionChoices(question: string) {
     }
   }
   return { prompt: prompt.join('\n').trim(), choices }
-}
-
-function ConversationMarker({
-  item,
-  selected,
-  onClick,
-  onQuestionEnter,
-}: {
-  item: RailConversation
-  selected: boolean
-  onClick: () => void
-  onQuestionEnter: () => void
-}) {
-  return (
-    <button
-      type="button"
-      data-testid="zookeeper-app-button"
-      aria-label={`${item.entry.projectName} conversation: ${item.status} (${item.label})`}
-      aria-pressed={selected}
-      onClick={onClick}
-      onMouseEnter={onQuestionEnter}
-      className={`grid h-10 w-10 place-items-center rounded-md transition-colors ${
-        selected
-          ? 'bg-primary/10 text-primary ring-1 ring-primary'
-          : 'text-2 hover:bg-3'
-      }`}
-    >
-      <span className="grid h-7 w-7 place-items-center rounded-full border b-4">
-        <StatusMark status={item.status} />
-      </span>
-    </button>
-  )
 }
 
 function QuestionPreview({
@@ -155,6 +114,7 @@ function QuestionPreview({
     const answer = message.trim()
     if (
       !answer ||
+      !item.entry ||
       item.entry.controller.currentConversationId.value !== item.conversationId
     )
       return
@@ -165,7 +125,7 @@ function QuestionPreview({
   return (
     <div
       role="dialog"
-      aria-label={`Question from ${item.entry.projectName}`}
+      aria-label={`Question from ${getHomeProjectDisplayName(item.project)}`}
       className="absolute left-14 top-0 z-30 w-[min(22rem,calc(100vw-3.5rem))] rounded-r-md border b-4 bg-1 p-4 shadow-xl"
       style={{ top }}
       onMouseEnter={onOpen}
@@ -219,35 +179,154 @@ function QuestionPreview({
   )
 }
 
+function useProjectOverviews(
+  projects: readonly HomeProjectEntry[],
+  fileOperations: FileOperationsRegistryService
+) {
+  const [overviews, setOverviews] = useState<
+    ReadonlyMap<string, ProjectConversationOverview>
+  >(new Map())
+  const paths = useMemo(
+    () => projects.map(projectPathFor).filter((path): path is string => !!path),
+    [projects]
+  )
+  useEffect(() => {
+    let active = true
+    const environmentName = getEnvironmentNameFromEnv(env()) ?? ''
+    void Promise.all(
+      paths.map(async (path) => {
+        try {
+          const overview = await readProjectConversationOverview(
+            fileOperations,
+            path,
+            environmentName
+          )
+          return [path, overview] as const
+        } catch {
+          return undefined
+        }
+      })
+    ).then((results) => {
+      if (active) {
+        setOverviews(
+          new Map(results.filter((result): result is NonNullable<typeof result> => !!result))
+        )
+      }
+    })
+    return () => { active = false }
+  }, [fileOperations, paths])
+  return overviews
+}
+
+function useProjectThumbnails(
+  projects: readonly HomeProjectEntry[],
+  fileOperations: FileOperationsRegistryService
+) {
+  const [urls, setUrls] = useState<ReadonlyMap<string, string>>(new Map())
+  const paths = useMemo(
+    () => projects.flatMap((project) =>
+      project.thumbnail?.type === 'local'
+        ? [[project.id, project.thumbnail.path] as const]
+        : []
+    ),
+    [projects]
+  )
+  useEffect(() => {
+    let active = true
+    const created: string[] = []
+    void Promise.all(
+      paths.map(async ([id, path]) => {
+        try {
+          const bytes = await fileOperations.readFile(path)
+          const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'image/png' }))
+          created.push(url)
+          return [id, url] as const
+        } catch {
+          return undefined
+        }
+      })
+    ).then((results) => {
+      if (active) {
+        setUrls(new Map(results.filter((result): result is NonNullable<typeof result> => !!result)))
+      }
+    })
+    return () => {
+      active = false
+      for (const url of created) URL.revokeObjectURL(url)
+    }
+  }, [fileOperations, paths])
+  return urls
+}
+
 export function ZookeeperAppRail({
   session,
   sessions,
   open,
+  selectedKey,
 }: {
   session: ReadonlySignal<ZookeeperSessionController | undefined>
   sessions: ReadonlySignal<readonly ZookeeperSessionEntry[]>
   open: Signal<boolean>
+  selectedKey: Signal<string | undefined>
 }) {
   useSignals()
   const app = useApp()
   const navigate = app.registry.required(routerService).navigate
-  const [selectedKey, setSelectedKey] = useState<string>()
-  const [showOlder, setShowOlder] = useState(false)
+  const projectActions = app.registry.required(homeProjectActionsService)
+  const projects = app.registry.observe(homeProjectEntriesFacet).value
+  const overviews = useProjectOverviews(projects, app.fileOperations)
+  const thumbnailUrls = useProjectThumbnails(projects, app.fileOperations)
   const [questionKey, setQuestionKey] = useState<string>()
   const [pinnedQuestionKey, setPinnedQuestionKey] = useState<string>()
+  const pendingSelection = useRef<{
+    projectPath: string
+    conversationId?: string
+    startNew?: boolean
+  } | undefined>(undefined)
   const previousActive = useRef<{
     projectPath?: string
     conversationId?: string
   }>({})
   const activePath = session.value?.projectPath
   const activeId = session.value?.currentConversationId.value
+  const activeController = session.value
   const entries = sessions.value
-  const conversations = conversationsFor(entries)
+  const conversations = projects.flatMap((project) => {
+    const path = projectPathFor(project)
+    return path
+      ? conversationsFor(
+          project,
+          entries.find((entry) => entry.projectPath === path),
+          overviews.get(path)
+        )
+      : []
+  })
+  const rows: ProjectConversationRow[] = projects.map((project) => {
+    const path = projectPathFor(project)
+    const projectConversations = conversations.filter(
+      (item) => item.project.id === project.id
+    )
+    return {
+      key: project.id,
+      title: getHomeProjectDisplayName(project),
+      active: path === activePath,
+      thumbnailUrl:
+        project.thumbnail?.type === 'remote'
+          ? project.thumbnail.url
+          : thumbnailUrls.get(project.id),
+      conversations: projectConversations.map((item) => ({
+        key: item.key,
+        label: item.label,
+        status: item.status,
+        question: item.question,
+      })),
+    }
+  })
   const selected =
-    conversations.find((item) => item.key === selectedKey) ??
+    conversations.find((item) => item.key === selectedKey.value) ??
     conversations.find(
       (item) =>
-        item.entry.projectPath === activePath &&
+        item.projectPath === activePath &&
         item.conversationId === activeId
     )
   const question = conversations.find(
@@ -260,9 +339,9 @@ export function ZookeeperAppRail({
       activePath &&
       previous.projectPath === activePath &&
       previous.conversationId !== activeId &&
-      selectedKey === conversationKey(activePath, previous.conversationId)
+      selectedKey.value === conversationKey(activePath, previous.conversationId)
     ) {
-      setSelectedKey(conversationKey(activePath, activeId))
+      selectedKey.value = conversationKey(activePath, activeId)
     }
     previousActive.current = {
       projectPath: activePath,
@@ -271,31 +350,42 @@ export function ZookeeperAppRail({
   }, [activePath, activeId, selectedKey])
 
   useEffect(() => {
-    if (!selected || !open.value || selected.entry.projectPath !== activePath) {
-      return
-    }
-    const controller = selected.entry.controller
-    if (
-      selected.conversationId &&
-      controller.currentConversationId.value !== selected.conversationId
+    const pending = pendingSelection.current
+    const controller = activeController
+    if (!pending || !controller || pending.projectPath !== controller.projectPath) return
+    pendingSelection.current = undefined
+    if (pending.startNew) {
+      void controller.startConversation()
+    } else if (
+      pending.conversationId &&
+      controller.currentConversationId.value !== pending.conversationId
     ) {
-      void controller.openConversation(selected.conversationId)
+      void controller.openConversation(pending.conversationId)
     }
-  }, [activePath, open.value, selected])
+  }, [activeController])
 
   if (!app.auth.isLoggedIn.value || !activePath) {
     return null
   }
 
   const activate = (item: RailConversation) => {
-    setSelectedKey(item.key)
-    setShowOlder(false)
-    if (item.entry.projectPath !== activePath) {
-      void navigate(getFileRoute(item.entry.defaultFile))
+    selectedKey.value = item.key
+    const sameProject = item.projectPath === activePath
+    if (!sameProject) {
+      pendingSelection.current = {
+        projectPath: item.projectPath,
+        conversationId: item.conversationId,
+      }
+      void projectActions.open(item.project)
+        .then((result) => result?.defaultFile && navigate(getFileRoute(result.defaultFile)))
+    } else if (item.conversationId &&
+      item.entry?.controller.currentConversationId.value !== item.conversationId) {
+      void item.entry?.controller.openConversation(item.conversationId)
     }
     if (
       item.question &&
-      item.conversationId === item.entry.controller.currentConversationId.value
+      sameProject &&
+      item.conversationId === item.entry?.controller.currentConversationId.value
     ) {
       open.value = false
       const next = pinnedQuestionKey === item.key ? undefined : item.key
@@ -308,98 +398,75 @@ export function ZookeeperAppRail({
     const wasSelected =
       open.value &&
       selected?.key === item.key &&
-      activePath === item.entry.projectPath &&
+      sameProject &&
       activeId === item.conversationId
     open.value = !wasSelected
+  }
+
+  const startNew = (projectKey: string) => {
+    const project = projects.find((entry) => entry.id === projectKey)
+    const projectPath = project && projectPathFor(project)
+    if (!project || !projectPath) return
+    selectedKey.value = conversationKey(projectPath)
+    open.value = true
+    if (projectPath === activePath) {
+      void session.value?.startConversation()
+      return
+    }
+    pendingSelection.current = { projectPath, startNew: true }
+    void projectActions.open(project)
+      .then((result) => result?.defaultFile && navigate(getFileRoute(result.defaultFile)))
   }
 
   return (
     <aside
       aria-label="Zookeeper conversations"
-      className="relative z-20 flex h-full w-14 shrink-0 border-r b-4 bg-1"
+      className="relative z-20 h-full w-[23rem] shrink-0 border-r b-4 bg-1 shadow-[8px_0_24px_rgba(0,0,0,0.16)]"
       onMouseLeave={() => {
         if (!pinnedQuestionKey) setQuestionKey(undefined)
       }}
     >
-      <nav className="flex w-14 shrink-0 flex-col items-center gap-2 py-3">
-        {conversations.slice(0, VISIBLE_CONVERSATIONS).map((item) => (
-          <ConversationMarker
-            key={item.key}
-            item={item}
-            selected={
-              (open.value && selected?.key === item.key) ||
-              questionKey === item.key
-            }
-            onClick={() => activate(item)}
-            onQuestionEnter={() => {
-              if (
-                item.question &&
-                item.conversationId ===
-                  item.entry.controller.currentConversationId.value &&
-                !pinnedQuestionKey
-              )
-                setQuestionKey(item.key)
+      <div className="flex h-full min-w-0 flex-col">
+        <div className="flex h-11 shrink-0 items-center justify-between border-b b-4 px-3">
+          <h2 className="text-sm font-semibold">Projects and conversations</h2>
+          <Link
+            to={PATHS.HOME}
+            aria-label="Project Home"
+            className="rounded p-1 text-2 hover:bg-3"
+            onClick={() => {
+              open.value = false
+              setQuestionKey(undefined)
+              setPinnedQuestionKey(undefined)
             }}
-          />
-        ))}
-        {conversations.length > VISIBLE_CONVERSATIONS && (
-          <button
-            type="button"
-            aria-label="More conversations"
-            aria-expanded={showOlder}
-            onClick={() => setShowOlder(!showOlder)}
-            onMouseEnter={() => setShowOlder(true)}
-            className="grid h-10 w-10 place-items-center rounded-md text-2 hover:bg-3"
           >
-            <CustomIcon name="three-dots" className="h-5 w-5" />
-          </button>
-        )}
-        <Link
-          to={PATHS.HOME}
-          aria-label="Projects"
-          className="mt-auto grid h-10 w-10 place-items-center rounded-md text-2 hover:bg-3"
-          onClick={() => {
-            open.value = false
-            setQuestionKey(undefined)
-            setPinnedQuestionKey(undefined)
-          }}
-        >
-          <CustomIcon name="folder" className="h-5 w-5" />
-        </Link>
-      </nav>
-      {showOlder && (
-        <div
-          className="absolute left-14 top-3 z-30 w-64 max-w-[calc(100vw-3.5rem)] rounded-r-md border b-4 bg-1 p-2 shadow-xl"
-          onMouseLeave={() => setShowOlder(false)}
-        >
-          <h2 className="px-2 pb-2 text-sm font-semibold">
-            Older conversations
-          </h2>
-          <div className="max-h-[50vh] overflow-y-auto shadow-[inset_0_12px_8px_-12px_rgba(0,0,0,0.35),inset_0_-12px_8px_-12px_rgba(0,0,0,0.35)]">
-            {conversations.slice(VISIBLE_CONVERSATIONS).map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                aria-label={item.label}
-                onClick={() => activate(item)}
-                className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-3"
-              >
-                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border b-4">
-                  <StatusMark status={item.status} />
-                </span>
-                <span className="truncate">{item.label}</span>
-              </button>
-            ))}
-          </div>
+            <CustomIcon name="folder" className="h-5 w-5" />
+          </Link>
         </div>
-      )}
+        <ProjectConversationList
+          rows={rows}
+          selectedKey={open.value ? selected?.key : undefined}
+          onSelect={(key) => {
+            const item = conversations.find((conversation) => conversation.key === key)
+            if (item) activate(item)
+          }}
+          onQuestionEnter={(key) => {
+            const item = conversations.find((conversation) => conversation.key === key)
+            if (
+              item?.question &&
+              item.projectPath === activePath &&
+              item.conversationId === item.entry?.controller.currentConversationId.value &&
+              !pinnedQuestionKey
+            ) {
+              setQuestionKey(key)
+            }
+          }}
+          onNewConversation={startNew}
+        />
+      </div>
       {question && (
         <QuestionPreview
           item={question}
-          top={
-            12 +
-            conversations.findIndex((item) => item.key === question.key) * 48
-          }
+          top={80}
           onOpen={() => setQuestionKey(question.key)}
           onClose={() => {
             if (!pinnedQuestionKey) setQuestionKey(undefined)
@@ -410,25 +477,43 @@ export function ZookeeperAppRail({
           }}
         />
       )}
-      {open.value &&
-        selected &&
-        selected.entry.projectPath === activePath &&
-        selected.conversationId ===
-          selected.entry.controller.currentConversationId.value && (
-          <div className="absolute bottom-0 left-14 top-0 z-20 flex w-[min(21rem,calc(100vw-3.5rem))] min-w-0 flex-col overflow-hidden border-r b-4 bg-1 shadow-[8px_0_24px_rgba(0,0,0,0.24)]">
-            <Suspense fallback={<p className="p-4">Loading Zookeeper...</p>}>
-              <ZookeeperConversationPanel
-                controller={selected.entry.controller}
-                id="zookeeper-app"
-                title={selected.entry.projectName}
-                onClose={() => {
-                  open.value = false
-                }}
-                selectionRanges={null}
-              />
-            </Suspense>
-          </div>
-        )}
     </aside>
+  )
+}
+
+export function ZookeeperWorkspace({
+  session,
+  sessions,
+  open,
+  selectedKey,
+}: {
+  session: ReadonlySignal<ZookeeperSessionController | undefined>
+  sessions: ReadonlySignal<readonly ZookeeperSessionEntry[]>
+  open: Signal<boolean>
+  selectedKey: Signal<string | undefined>
+}) {
+  useSignals()
+  const active = session.value
+  const entry = sessions.value.find((item) => item.projectPath === active?.projectPath)
+  const currentId = active?.currentConversationId.value
+  if (
+    !open.value ||
+    !entry ||
+    (selectedKey.value && selectedKey.value !== conversationKey(entry.projectPath, currentId))
+  ) {
+    return null
+  }
+  return (
+    <div className="flex h-full w-[min(32rem,calc(100vw-23rem))] min-w-0 flex-col overflow-hidden border-r b-4 bg-1 shadow-[8px_0_24px_rgba(0,0,0,0.16)]">
+      <Suspense fallback={<p className="p-4">Loading Zookeeper...</p>}>
+        <ZookeeperConversationPanel
+          controller={entry.controller}
+          id="zookeeper-app"
+          title={entry.projectName}
+          onClose={() => { open.value = false }}
+          selectionRanges={null}
+        />
+      </Suspense>
+    </div>
   )
 }

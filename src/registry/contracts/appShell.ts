@@ -6,6 +6,7 @@ export interface AppShellRail {
   id: string
   side: 'start' | 'end'
   Component: ComponentType
+  WorkspaceComponent?: ComponentType
   open?: () => void
   close?: () => void
 }

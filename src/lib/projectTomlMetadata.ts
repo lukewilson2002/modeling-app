@@ -276,6 +276,78 @@ export function setZookeeperConversationInProjectTomlContents(
   // Keep an empty list so another device cannot restore the cleared legacy mapping.
   environment.conversation_ids =
     conversationId === undefined ? [] : [...conversationIds, conversationId]
+  if (conversationId === undefined) {
+    delete environment.conversation_summaries
+  }
+  return stringifyProjectToml(table)
+}
+
+export function getZookeeperConversationSummariesFromProjectTomlContents(
+  contents: string,
+  environmentName: string
+): Map<string, string> | Error {
+  const metadata = getZookeeperConversationMetadataFromProjectTomlContents(
+    contents,
+    environmentName
+  )
+  if (isErr(metadata)) return metadata
+  const table = parseProjectToml(contents)
+  if (!table) return new Error('Unable to parse Zookeeper summaries')
+  const zookeeper = table.zookeeper
+  const environment = isTomlTable(zookeeper)
+    ? zookeeper[environmentName]
+    : undefined
+  if (!isTomlTable(environment)) return new Map()
+  const summaries = environment.conversation_summaries
+  if (summaries === undefined) return new Map()
+  if (!isTomlTable(summaries)) {
+    return new Error('Invalid Zookeeper conversation summaries in project.toml')
+  }
+  const savedIds = new Set(metadata.conversationIds)
+  const result = new Map<string, string>()
+  for (const [id, summary] of Object.entries(summaries)) {
+    if (savedIds.has(id) && typeof summary === 'string' && summary.trim()) {
+      result.set(id, summary)
+    }
+  }
+  return result
+}
+
+export function setZookeeperConversationSummaryInProjectTomlContents(
+  contents: string,
+  environmentName: string,
+  conversationId: string,
+  summary: string
+): string | Error {
+  const metadata = getZookeeperConversationMetadataFromProjectTomlContents(
+    contents,
+    environmentName
+  )
+  if (isErr(metadata)) return metadata
+  if (!metadata.conversationIds.includes(conversationId)) {
+    return new Error('Cannot summarize an unsaved Zookeeper conversation')
+  }
+  const shortSummary = summary.trim().slice(0, 140)
+  if (!shortSummary) return new Error('Zookeeper summary is empty')
+  const table = parseProjectToml(contents)
+  if (!table || !isTomlTable(table.zookeeper)) {
+    return new Error('Unable to update Zookeeper summaries')
+  }
+  const environment = table.zookeeper[environmentName]
+  if (!isTomlTable(environment)) {
+    return new Error('Unable to update Zookeeper summaries')
+  }
+  const summaries = environment.conversation_summaries
+  if (summaries !== undefined && !isTomlTable(summaries)) {
+    return new Error('Invalid Zookeeper conversation summaries in project.toml')
+  }
+  if (isTomlTable(summaries) && summaries[conversationId] === shortSummary) {
+    return contents
+  }
+  environment.conversation_summaries = {
+    ...(isTomlTable(summaries) ? summaries : {}),
+    [conversationId]: shortSummary,
+  }
   return stringifyProjectToml(table)
 }
 

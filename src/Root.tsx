@@ -27,12 +27,14 @@ function RootLayout() {
                 <Outlet />
                 {rails
                   .filter((rail) => rail.side === 'start')
-                  .map(({ id, Component }) => (
-                    <div
-                      key={id}
-                      className="absolute bottom-8 left-0 top-10 z-20"
-                    >
+                  .map(({ id, Component, WorkspaceComponent }) => (
+                    <div key={id} className="absolute bottom-8 left-0 top-10 z-20 flex max-w-full">
                       <Component />
+                      {WorkspaceComponent && (
+                        <main aria-label="Conversation workspace" className="h-full min-w-0">
+                          <WorkspaceComponent />
+                        </main>
+                      )}
                     </div>
                   ))}
                 {rails

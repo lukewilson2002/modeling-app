@@ -1,16 +1,30 @@
 import { signal } from '@preact/signals-core'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ZookeeperSessionController } from '@src/lib/zookeeper/registry/controller'
 import type { ZookeeperSessionEntry } from '@src/lib/zookeeper/registry/runtime'
+import type { HomeProjectEntry } from '@src/registry/contracts/homeProjects'
 
 const navigate = vi.fn()
+const openProject = vi.fn(async (project: HomeProjectEntry) => ({
+  defaultFile: project.defaultFile || '/projects/bracket/main.kcl',
+}))
+const projects = signal<HomeProjectEntry[]>([])
+const readOverview = vi.fn()
+
 vi.mock('@src/lib/boot', () => ({
   useApp: () => ({
     auth: { isLoggedIn: signal(true) },
-    registry: { required: () => ({ navigate }) },
+    fileOperations: { readFile: vi.fn() },
+    registry: {
+      required: () => ({ navigate, open: openProject }),
+      observe: () => projects,
+    },
   }),
+}))
+vi.mock('@src/lib/zookeeper/projectConversationOverview', () => ({
+  readProjectConversationOverview: (...args: unknown[]) => readOverview(...args),
 }))
 vi.mock(
   '@src/lib/zookeeper/components/ZookeeperConversationPaneWrapper',
@@ -21,21 +35,38 @@ vi.mock(
   })
 )
 
-import { ZookeeperAppRail } from '@src/lib/zookeeper/components/ZookeeperAppRail'
+import { ZookeeperAppRail, ZookeeperWorkspace } from '@src/lib/zookeeper/components/ZookeeperAppRail'
 
-function renderRail({
-  ids,
-  currentId,
-  question,
-}: {
-  ids: string[]
-  currentId?: string
+const bracket: HomeProjectEntry = {
+  id: 'bracket',
+  source: 'local',
+  status: 'local',
+  name: 'bracket',
+  title: 'Bracket',
+  projectPath: '/projects/bracket',
+  defaultFile: '/projects/bracket/main.kcl',
+  readWriteAccess: true,
+  thumbnail: { type: 'remote', url: 'https://example.com/bracket.png' },
+}
+const gear: HomeProjectEntry = {
+  id: 'gear',
+  source: 'local',
+  status: 'local',
+  name: 'gear',
+  title: 'Gear',
+  projectPath: '/projects/gear',
+  defaultFile: '/projects/gear/main.kcl',
+  readWriteAccess: true,
+}
+
+function controllerFor(
+  projectPath: string,
+  ids: string[],
+  currentId?: string,
   question?: string
-}) {
-  const sendOrQueue = vi.fn()
-  const openConversation = vi.fn(async () => undefined)
-  const controller = {
-    projectPath: '/projects/bracket',
+) {
+  return {
+    projectPath,
     conversationIds: signal(ids),
     currentConversationId: signal(currentId),
     currentStatus: signal(question ? 'question' : 'complete'),
@@ -43,197 +74,135 @@ function renderRail({
     conversationStatuses: signal(new Map()),
     conversationQuestions: signal(new Map()),
     conversationSummaries: signal(new Map()),
-    openConversation,
-    sendOrQueue,
+    openConversation: vi.fn(async () => undefined),
+    startConversation: vi.fn(async () => undefined),
+    sendOrQueue: vi.fn(),
   } as unknown as ZookeeperSessionController
+}
+
+function renderRail({
+  ids = ['one'],
+  currentId = 'one',
+  question,
+}: {
+  ids?: string[]
+  currentId?: string
+  question?: string
+} = {}) {
+  const controller = controllerFor('/projects/bracket', ids, currentId, question)
   const session = signal<ZookeeperSessionController | undefined>(controller)
   const sessions = signal<readonly ZookeeperSessionEntry[]>([
     {
       controller,
       defaultFile: '/projects/bracket/main.kcl',
       projectName: 'Bracket',
-      projectPath: controller.projectPath,
+      projectPath: '/projects/bracket',
     },
   ])
   const open = signal(false)
+  const selectedKey = signal<string | undefined>(undefined)
   render(
     <MemoryRouter>
-      <ZookeeperAppRail session={session} sessions={sessions} open={open} />
+      <ZookeeperAppRail session={session} sessions={sessions} open={open} selectedKey={selectedKey} />
+      <main aria-label="Conversation workspace">
+        <ZookeeperWorkspace session={session} sessions={sessions} open={open} selectedKey={selectedKey} />
+      </main>
     </MemoryRouter>
   )
-  return { controller, session, sessions, open, sendOrQueue, openConversation }
+  return { controller, session, sessions, open }
 }
 
-describe('Zookeeper conversation rail', () => {
-  it('hides the modeling rail on Home while preserving project sessions', () => {
-    const { session, sessions } = renderRail({
-      ids: ['one'],
-      currentId: 'one',
-    })
+beforeEach(() => {
+  navigate.mockClear()
+  openProject.mockClear()
+  projects.value = [bracket, gear]
+  readOverview.mockImplementation(async (_files: unknown, path: string) =>
+    path === '/projects/gear'
+      ? {
+          conversationIds: ['gear-one'],
+          summaries: new Map([['gear-one', 'Add teeth']]),
+        }
+      : { conversationIds: [], summaries: new Map() }
+  )
+})
 
-    act(() => {
-      session.value = undefined
-    })
-
+describe('Zookeeper project conversation rail', () => {
+  it('hides on Home while preserving the project sessions', () => {
+    const { session, sessions } = renderRail()
+    act(() => { session.value = undefined })
     expect(sessions.value).toHaveLength(1)
-    expect(
-      screen.queryByRole('complementary', { name: 'Zookeeper conversations' })
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('complementary', { name: 'Zookeeper conversations' })).toBeNull()
   })
 
-  it('shows older saved conversations in the more list', () => {
-    const { controller } = renderRail({
-      ids: ['one', 'two', 'three', 'four', 'five', 'six'],
-      currentId: 'six',
-    })
+  it('shows project thumbnails and saved conversations from unopened projects', async () => {
+    const { controller } = renderRail({ ids: ['one', 'two', 'three', 'four'], currentId: 'four' })
     const summaries = controller.conversationSummaries as ReturnType<
       typeof signal<ReadonlyMap<string, string>>
     >
     act(() => {
-      summaries.value = new Map([['one', 'Make it blue']])
+      summaries.value = new Map([
+        ['four', 'Make it blue'],
+        ['three', 'Change to 9 mm'],
+        ['two', 'Add a fillet'],
+        ['one', 'Start the bracket'],
+      ])
     })
-
-    expect(screen.getAllByTestId('zookeeper-app-button')).toHaveLength(5)
-    fireEvent.click(screen.getByRole('button', { name: 'More conversations' }))
-    expect(screen.getByText('Older conversations')).toBeVisible()
-    expect(
-      screen.getByRole('button', { name: 'Bracket: Make it blue' })
-    ).toBeVisible()
+    const bracketRow = screen.getByRole('group', { name: 'Bracket conversations' })
+    expect(within(bracketRow).getByRole('img', { name: 'Bracket' })).toHaveAttribute(
+      'src', 'https://example.com/bracket.png'
+    )
+    expect(within(bracketRow).getByRole('button', { name: /Make it blue/ })).toBeVisible()
+    expect(within(bracketRow).getByRole('button', { name: /Change to 9 mm/ })).toBeVisible()
+    expect(within(bracketRow).getByRole('button', { name: /Add a fillet/ })).toBeVisible()
+    expect(within(bracketRow).queryByRole('button', { name: /Start the bracket/ })).toBeNull()
+    fireEvent.click(within(bracketRow).getByRole('button', { name: 'Show more conversations' }))
+    expect(within(bracketRow).getByRole('button', { name: /Start the bracket/ })).toBeVisible()
+    expect(await screen.findByRole('button', { name: /Gear: Add teeth/ })).toBeVisible()
   })
 
   it('opens a question preview and sends the answer to that conversation', () => {
-    const { sendOrQueue } = renderRail({
-      ids: ['one'],
-      currentId: 'one',
-      question: 'Should this be 9 mm or 10 mm?',
+    const { controller } = renderRail({ question: 'Should this be 9 mm or 10 mm?' })
+    fireEvent.mouseEnter(screen.getByRole('button', { name: /Bracket: Conversation 1/ }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('Should this be 9 mm or 10 mm?')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to Zookeeper' }), {
+      target: { value: '10 mm' },
     })
-
-    fireEvent.mouseEnter(screen.getByTestId('zookeeper-app-button'))
-    expect(screen.getByRole('dialog')).toHaveTextContent(
-      'Should this be 9 mm or 10 mm?'
-    )
-    fireEvent.change(
-      screen.getByRole('textbox', { name: 'Reply to Zookeeper' }),
-      {
-        target: { value: '10 mm' },
-      }
-    )
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-    expect(sendOrQueue).toHaveBeenCalledWith('10 mm', undefined, [])
+    expect(controller.sendOrQueue).toHaveBeenCalledWith('10 mm', undefined, [])
   })
 
-  it('offers answer choices from a question with listed options', () => {
-    const { sendOrQueue } = renderRail({
-      ids: ['one'],
-      currentId: 'one',
-      question: 'Which size should I use?\n- 9 mm\n- 10 mm',
+  it('navigates to an unopened project and selects its saved conversation', async () => {
+    const { controller, session, sessions } = renderRail()
+    fireEvent.click(await screen.findByRole('button', { name: /Gear: Add teeth/ }))
+    await waitFor(() => {
+      expect(openProject).toHaveBeenCalledWith(gear)
+      expect(navigate).toHaveBeenCalledWith('/file/%2Fprojects%2Fgear%2Fmain.kcl')
     })
-
-    fireEvent.click(screen.getByTestId('zookeeper-app-button'))
-    fireEvent.click(screen.getByRole('button', { name: '10 mm' }))
-    expect(sendOrQueue).toHaveBeenCalledWith('10 mm', undefined, [])
-  })
-
-  it('opens an older question before accepting a reply', () => {
-    const { controller, sendOrQueue, openConversation } = renderRail({
-      ids: ['one', 'two'],
-      currentId: 'two',
-    })
-    const questions = controller.conversationQuestions as ReturnType<
-      typeof signal<ReadonlyMap<string, string>>
-    >
-    questions.value = new Map([['one', 'What size?']])
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: /Bracket conversation: unknown.*conversation 1/,
-      })
-    )
-
-    expect(openConversation).toHaveBeenCalledWith('one')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(sendOrQueue).not.toHaveBeenCalled()
-  })
-
-  it('routes a question answer to its project after choosing another project', () => {
-    navigate.mockClear()
-    const { controller, sessions, sendOrQueue } = renderRail({
-      ids: ['bracket-chat'],
-      currentId: 'bracket-chat',
-    })
-    const sendGearAnswer = vi.fn()
-    const gearController = {
-      ...controller,
-      projectPath: '/projects/gear',
-      conversationIds: signal(['gear-chat']),
-      currentConversationId: signal('gear-chat'),
-      currentStatus: signal('question'),
-      currentQuestion: signal('Should the gear be 10 mm?'),
-      sendOrQueue: sendGearAnswer,
-    } as unknown as ZookeeperSessionController
+    const gearController = controllerFor('/projects/gear', ['gear-one'], 'other')
     act(() => {
-      sessions.value = [
-        sessions.value[0],
-        {
-          controller: gearController,
-          defaultFile: '/projects/gear/main.kcl',
-          projectName: 'Gear',
-          projectPath: '/projects/gear',
-        },
-      ]
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Gear conversation: question/ })
-    )
-    fireEvent.change(
-      screen.getByRole('textbox', { name: 'Reply to Zookeeper' }),
-      { target: { value: '10 mm' } }
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-
-    expect(navigate).toHaveBeenCalledWith('/file/%2Fprojects%2Fgear%2Fmain.kcl')
-    expect(sendGearAnswer).toHaveBeenCalledWith('10 mm', undefined, [])
-    expect(sendOrQueue).not.toHaveBeenCalled()
-  })
-
-  it('waits for project navigation before showing that project conversation', async () => {
-    navigate.mockClear()
-    const { controller, session, sessions } = renderRail({
-      ids: ['bracket-chat'],
-      currentId: 'bracket-chat',
-    })
-    const gearController = {
-      ...controller,
-      projectPath: '/projects/gear',
-      conversationIds: signal(['gear-chat']),
-      currentConversationId: signal('gear-chat'),
-    } as unknown as ZookeeperSessionController
-    act(() => {
-      sessions.value = [
-        sessions.value[0],
-        {
-          controller: gearController,
-          defaultFile: '/projects/gear/main.kcl',
-          projectName: 'Gear',
-          projectPath: '/projects/gear',
-        },
-      ]
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Gear conversation: complete/ })
-    )
-    await act(async () => {
-      await import('@src/lib/zookeeper/components/ZookeeperConversationPaneWrapper')
-    })
-
-    expect(navigate).toHaveBeenCalledWith('/file/%2Fprojects%2Fgear%2Fmain.kcl')
-    expect(screen.queryByText('Conversation for Gear')).not.toBeInTheDocument()
-
-    act(() => {
+      sessions.value = [...sessions.value, {
+        controller: gearController,
+        defaultFile: '/projects/gear/main.kcl',
+        projectName: 'Gear',
+        projectPath: '/projects/gear',
+      }]
       session.value = gearController
     })
-    expect(await screen.findByText('Conversation for Gear')).toBeVisible()
+    await waitFor(() => expect(gearController.openConversation).toHaveBeenCalledWith('gear-one'))
+    expect(controller.sendOrQueue).not.toHaveBeenCalled()
+  })
+
+  it('keeps the project list visible when a conversation is selected', async () => {
+    const { open } = renderRail()
+    fireEvent.click(screen.getByRole('button', { name: /Bracket: Conversation 1/ }))
+    expect(open.value).toBe(true)
+    expect(await screen.findByText('Conversation for Bracket')).toBeVisible()
+    expect(within(screen.getByRole('main', { name: 'Conversation workspace' })).getByText('Conversation for Bracket')).toBeVisible()
+    expect(within(screen.getByRole('complementary', { name: 'Zookeeper conversations' })).queryByText('Conversation for Bracket')).toBeNull()
+    expect(screen.getByRole('group', { name: 'Gear conversations' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: /Bracket: Conversation 1/ }))
+    expect(open.value).toBe(false)
+    expect(screen.queryByText('Conversation for Bracket')).toBeNull()
+    expect(screen.getByRole('group', { name: 'Bracket conversations' })).toBeVisible()
   })
 })

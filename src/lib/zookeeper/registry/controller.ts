@@ -206,6 +206,7 @@ class SessionController implements ZookeeperSessionController {
   private userStoppedTurn = false
   private savedConversationId: string | undefined
   private readonly savingConversationIds = new Set<string>()
+  private readonly savingSummaries = new Map<string, string>()
   private steeredId: string | null = null
   private stopProjectEffect: (() => void) | undefined
   private stopFileWriteProgressEffect: (() => void) | undefined
@@ -851,6 +852,7 @@ class SessionController implements ZookeeperSessionController {
     this.handleLegacyContentUpdates(snapshot)
     this.updateBilling(snapshot.context.awaitingResponse)
     this.saveConversationId(snapshot)
+    this.saveConversationSummary(snapshot)
     this.continueCheck(snapshot)
     this.tryConnectWhenIdle(snapshot)
     this.reconcileReconnect(snapshot)
@@ -983,6 +985,34 @@ class SessionController implements ZookeeperSessionController {
     void this.trackPersistence(operation)
   }
 
+  private saveConversationSummary(snapshot: ZookeeperSnapshot) {
+    const projectId = this.projectId
+    const conversationId = snapshot.context.conversationId
+    const conversation = snapshot.context.conversation
+    if (
+      this.isClearingChatSignal.peek() ||
+      !projectId ||
+      projectId === uuidNIL ||
+      !conversationId ||
+      !conversation
+    ) return
+    const summary = getConversationPromptSummary(conversation)?.slice(0, 140)
+    if (
+      !summary ||
+      this.conversationSummariesSignal.peek().get(conversationId) === summary &&
+        this.savingSummaries.get(conversationId) === summary
+    ) return
+    if (this.savingSummaries.get(conversationId) === summary) return
+    this.savingSummaries.set(conversationId, summary)
+    const operation = this.deps.conversationStore
+      .saveProjectConversationSummary({ projectId, conversationId, summary })
+      .catch((error: unknown) => {
+        this.savingSummaries.delete(conversationId)
+        reportRejection(error)
+      })
+    void this.trackPersistence(operation)
+  }
+
   private trackPersistence<T>(operation: Promise<T>): Promise<T> {
     const completion = operation.then(
       () => undefined,
@@ -1027,6 +1057,22 @@ class SessionController implements ZookeeperSessionController {
       })
       .catch(reportRejection)
     void this.trackPersistence(list)
+
+    const summaries = this.deps.conversationStore
+      .getProjectConversationSummaries(projectId)
+      .then((saved) => {
+        if (this.active) {
+          this.conversationSummariesSignal.value = new Map([
+            ...saved,
+            ...this.conversationSummariesSignal.peek(),
+          ])
+          for (const [id, summary] of saved) {
+            this.savingSummaries.set(id, summary)
+          }
+        }
+      })
+      .catch(reportRejection)
+    void this.trackPersistence(summaries)
 
     const lookup = this.deps.conversationStore
       .getProjectConversationId(projectId)

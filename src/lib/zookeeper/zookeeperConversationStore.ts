@@ -6,7 +6,9 @@ import type { FileOperationsRegistryService } from '@src/registry/contracts/file
 import {
   getProjectIdFromProjectTomlContents,
   getZookeeperConversationMetadataFromProjectTomlContents,
+  getZookeeperConversationSummariesFromProjectTomlContents,
   setZookeeperConversationInProjectTomlContents,
+  setZookeeperConversationSummaryInProjectTomlContents,
 } from '@src/lib/projectTomlMetadata'
 import { isErr, reportRejection } from '@src/lib/trap'
 
@@ -17,9 +19,17 @@ export type ZookeeperConversations = Map<string, string>
 export interface ZookeeperConversationStore {
   getProjectConversationId: (projectId: string) => Promise<string | undefined>
   getProjectConversationIds: (projectId: string) => Promise<string[]>
+  getProjectConversationSummaries: (
+    projectId: string
+  ) => Promise<Map<string, string>>
   saveProjectConversationId: (args: {
     projectId: string
     conversationId: string
+  }) => Promise<void>
+  saveProjectConversationSummary: (args: {
+    projectId: string
+    conversationId: string
+    summary: string
   }) => Promise<void>
   deleteProjectConversationId: (projectId: string) => Promise<void>
 }
@@ -148,9 +158,34 @@ export const makeProjectZookeeperConversationStore = (
     getProjectConversationIds(projectId) {
       return serialize(() => readConversationIds(projectId))
     },
+    getProjectConversationSummaries(projectId) {
+      return serialize(async () => {
+        const contents = await readProjectToml(projectId)
+        const summaries =
+          getZookeeperConversationSummariesFromProjectTomlContents(
+            contents,
+            environment
+          )
+        if (isErr(summaries)) return Promise.reject(summaries)
+        return summaries
+      })
+    },
     saveProjectConversationId({ projectId, conversationId }) {
       return serialize(async () => {
         await saveConversation(await readProjectToml(projectId), conversationId)
+      })
+    },
+    saveProjectConversationSummary({ projectId, conversationId, summary }) {
+      return serialize(async () => {
+        const contents = await readProjectToml(projectId)
+        const next = setZookeeperConversationSummaryInProjectTomlContents(
+          contents,
+          environment,
+          conversationId,
+          summary
+        )
+        if (isErr(next)) return Promise.reject(next)
+        if (next !== contents) await fileOperations.writeFile(projectTomlPath, next)
       })
     },
     deleteProjectConversationId(projectId) {
