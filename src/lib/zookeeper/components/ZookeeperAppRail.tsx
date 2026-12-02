@@ -405,21 +405,25 @@ export function ZookeeperAppRail({
           }}
         />
       )}
-      {open.value && selected && (
-        <div className="absolute bottom-0 left-14 top-0 z-20 flex w-[min(21rem,calc(100vw-3.5rem))] min-w-0 flex-col overflow-hidden border-r b-4 bg-1 shadow-[8px_0_24px_rgba(0,0,0,0.24)]">
-          <Suspense fallback={<p className="p-4">Loading Zookeeper...</p>}>
-            <ZookeeperConversationPanel
-              controller={selected.entry.controller}
-              id="zookeeper-app"
-              title={selected.entry.projectName}
-              onClose={() => {
-                open.value = false
-              }}
-              selectionRanges={null}
-            />
-          </Suspense>
-        </div>
-      )}
+      {open.value &&
+        selected &&
+        selected.entry.projectPath === activePath &&
+        selected.conversationId ===
+          selected.entry.controller.currentConversationId.value && (
+          <div className="absolute bottom-0 left-14 top-0 z-20 flex w-[min(21rem,calc(100vw-3.5rem))] min-w-0 flex-col overflow-hidden border-r b-4 bg-1 shadow-[8px_0_24px_rgba(0,0,0,0.24)]">
+            <Suspense fallback={<p className="p-4">Loading Zookeeper...</p>}>
+              <ZookeeperConversationPanel
+                controller={selected.entry.controller}
+                id="zookeeper-app"
+                title={selected.entry.projectName}
+                onClose={() => {
+                  open.value = false
+                }}
+                selectionRanges={null}
+              />
+            </Suspense>
+          </div>
+        )}
     </aside>
   )
 }
