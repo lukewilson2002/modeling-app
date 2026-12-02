@@ -1122,6 +1122,7 @@ describe('Zookeeper session controller', () => {
       conversation: {
         exchanges: [
           {
+            request: { type: 'user', content: 'Make a bracket' },
             responses: [{ end_of_stream: { whole_response: 'Done.' } }],
             deltasAggregated: '',
           },
@@ -1134,6 +1135,9 @@ describe('Zookeeper session controller', () => {
     await flushPromises()
 
     expect(controller.conversationStatuses.value.get(olderId)).toBe('complete')
+    expect(controller.conversationSummaries.value.get(olderId)).toBe(
+      'Make a bracket'
+    )
   })
 
   it('does not let an old-conversation snapshot cancel a clear', async () => {

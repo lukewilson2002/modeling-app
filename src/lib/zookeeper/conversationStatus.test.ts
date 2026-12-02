@@ -1,4 +1,7 @@
-import { getConversationStatus } from '@src/lib/zookeeper/conversationStatus'
+import {
+  getConversationPromptSummary,
+  getConversationStatus,
+} from '@src/lib/zookeeper/conversationStatus'
 import type { Conversation } from '@src/lib/zookeeper/zookeeperManagerMachine'
 import { describe, expect, it } from 'vitest'
 
@@ -7,6 +10,28 @@ const conversation = (exchanges: Conversation['exchanges']): Conversation => ({
 })
 
 describe('conversation status', () => {
+  it('labels a conversation by its first user request', () => {
+    expect(
+      getConversationPromptSummary(
+        conversation([
+          {
+            request: {
+              type: 'user',
+              content: '  Make a blue bracket\nwith two holes  ',
+            },
+            responses: [],
+            deltasAggregated: '',
+          },
+          {
+            request: { type: 'user', content: 'Change it to 9 mm' },
+            responses: [],
+            deltasAggregated: '',
+          },
+        ])
+      )
+    ).toBe('Make a blue bracket')
+  })
+
   it('shows an empty conversation as idle', () => {
     expect(getConversationStatus(conversation([]))).toBe('idle')
   })

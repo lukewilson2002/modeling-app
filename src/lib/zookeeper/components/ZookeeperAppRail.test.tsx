@@ -42,6 +42,7 @@ function renderRail({
     currentQuestion: signal(question),
     conversationStatuses: signal(new Map()),
     conversationQuestions: signal(new Map()),
+    conversationSummaries: signal(new Map()),
     openConversation,
     sendOrQueue,
   } as unknown as ZookeeperSessionController
@@ -81,16 +82,22 @@ describe('Zookeeper conversation rail', () => {
   })
 
   it('shows older saved conversations in the more list', () => {
-    renderRail({
+    const { controller } = renderRail({
       ids: ['one', 'two', 'three', 'four', 'five', 'six'],
       currentId: 'six',
+    })
+    const summaries = controller.conversationSummaries as ReturnType<
+      typeof signal<ReadonlyMap<string, string>>
+    >
+    act(() => {
+      summaries.value = new Map([['one', 'Make it blue']])
     })
 
     expect(screen.getAllByTestId('zookeeper-app-button')).toHaveLength(5)
     fireEvent.click(screen.getByRole('button', { name: 'More conversations' }))
     expect(screen.getByText('Older conversations')).toBeVisible()
     expect(
-      screen.getByRole('button', { name: 'Bracket conversation 1' })
+      screen.getByRole('button', { name: 'Bracket: Make it blue' })
     ).toBeVisible()
   })
 
