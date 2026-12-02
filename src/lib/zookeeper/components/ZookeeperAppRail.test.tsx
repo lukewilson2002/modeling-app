@@ -64,6 +64,22 @@ function renderRail({
 }
 
 describe('Zookeeper conversation rail', () => {
+  it('hides the modeling rail on Home while preserving project sessions', () => {
+    const { session, sessions } = renderRail({
+      ids: ['one'],
+      currentId: 'one',
+    })
+
+    act(() => {
+      session.value = undefined
+    })
+
+    expect(sessions.value).toHaveLength(1)
+    expect(
+      screen.queryByRole('complementary', { name: 'Zookeeper conversations' })
+    ).not.toBeInTheDocument()
+  })
+
   it('shows older saved conversations in the more list', () => {
     renderRail({
       ids: ['one', 'two', 'three', 'four', 'five', 'six'],
