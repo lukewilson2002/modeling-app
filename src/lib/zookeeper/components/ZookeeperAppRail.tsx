@@ -32,6 +32,12 @@ function ConversationButton({
     (snapshot) => snapshot.context.conversation
   )
   const status = getConversationStatus(conversation ?? { exchanges: [] })
+  const statusColor = {
+    idle: 'bg-4',
+    working: 'bg-blue-500 animate-pulse',
+    complete: 'bg-ml-green',
+    error: 'bg-red-500',
+  }[status]
   return (
     <button
       type="button"
@@ -44,7 +50,7 @@ function ConversationButton({
     >
       <CustomIcon name="sparkles" className="h-5 w-5" />
       <span
-        className={`absolute bottom-1 right-1 h-2 w-2 rounded-full ${status === 'error' ? 'bg-red-500' : status === 'working' ? 'bg-ml-green' : 'bg-4'}`}
+        className={`absolute bottom-1 right-1 h-2 w-2 rounded-full ${statusColor}`}
       />
     </button>
   )
