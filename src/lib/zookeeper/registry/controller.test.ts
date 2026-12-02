@@ -218,7 +218,9 @@ function createHarness({
     deleteProjectConversationId: vi.fn().mockResolvedValue(undefined),
     getProjectConversationId: vi.fn().mockReturnValue(storeGet),
     getProjectConversationIds: vi.fn().mockReturnValue(storeIds),
+    getProjectConversationSummaries: vi.fn().mockResolvedValue(new Map()),
     saveProjectConversationId: vi.fn().mockResolvedValue(undefined),
+    saveProjectConversationSummary: vi.fn().mockResolvedValue(undefined),
   }
   const project: Project = createProjectForTest(projectPath, {
     default_file: `${projectPath}/main.kcl`,
