@@ -191,6 +191,15 @@ export function ProjectLibraryPreviewRow({
           No projects
         </p>
       )}
+      {query.length === 0 && projects.length > previewProjects.length && (
+        <Link
+          to={getProjectLibraryRoute(library)}
+          className="flex items-center gap-1 self-start px-1 py-1 text-sm font-medium text-primary"
+        >
+          Show more projects
+          <CustomIcon name="arrowRight" className="h-4 w-4" />
+        </Link>
+      )}
     </section>
   )
 }
