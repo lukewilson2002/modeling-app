@@ -7,6 +7,21 @@ export type ConversationStatus =
   | 'question'
   | 'error'
 
+export function getConversationPromptSummary(
+  conversation: Conversation
+): string | undefined {
+  for (const exchange of conversation.exchanges) {
+    const request = exchange.request
+    if (request?.type !== 'user') continue
+    const firstLine = request.content
+      .split('\n')
+      .map((line) => line.trim())
+      .find(Boolean)
+    if (firstLine) return firstLine
+  }
+  return undefined
+}
+
 export function getLatestConversationQuestion(
   conversation: Conversation
 ): string | undefined {

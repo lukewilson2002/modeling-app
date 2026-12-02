@@ -48,6 +48,9 @@ function conversationsFor(entries: readonly ZookeeperSessionEntry[]) {
       const previousQuestion = conversationId
         ? controller.conversationQuestions.value.get(conversationId)
         : undefined
+      const summary = conversationId
+        ? controller.conversationSummaries.value.get(conversationId)
+        : undefined
       return {
         key: conversationKey(entry.projectPath, conversationId),
         entry,
@@ -58,7 +61,9 @@ function conversationsFor(entries: readonly ZookeeperSessionEntry[]) {
         question: isCurrent
           ? controller.currentQuestion.value
           : previousQuestion,
-        label: `${entry.projectName} conversation ${allIds.length - index}`,
+        label: summary
+          ? `${entry.projectName}: ${summary}`
+          : `${entry.projectName} conversation ${allIds.length - index}`,
       }
     })
   })

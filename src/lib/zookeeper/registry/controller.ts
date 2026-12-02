@@ -14,6 +14,7 @@ import { reportRejection, trap } from '@src/lib/trap'
 import { ZookeeperEditPatchHistory } from '@src/lib/zookeeper/registry/legacy/ZookeeperEditPatchHistory'
 import {
   getConversationStatus,
+  getConversationPromptSummary,
   getLatestConversationQuestion,
   type ConversationStatus,
 } from '@src/lib/zookeeper/conversationStatus'
@@ -74,6 +75,7 @@ export interface ZookeeperSessionController {
     ReadonlyMap<string, ConversationStatus>
   >
   readonly conversationQuestions: ReadonlySignal<ReadonlyMap<string, string>>
+  readonly conversationSummaries: ReadonlySignal<ReadonlyMap<string, string>>
   readonly isClearingChat: ReadonlySignal<boolean>
   readonly isResumingInterruptedTurn: ReadonlySignal<boolean>
   readonly projectPath: string
@@ -160,6 +162,11 @@ class SessionController implements ZookeeperSessionController {
   >(new Map())
   readonly conversationQuestions: ReadonlySignal<ReadonlyMap<string, string>> =
     this.conversationQuestionsSignal
+  private readonly conversationSummariesSignal = signal<
+    ReadonlyMap<string, string>
+  >(new Map())
+  readonly conversationSummaries: ReadonlySignal<ReadonlyMap<string, string>> =
+    this.conversationSummariesSignal
 
   private readonly queueSignal = signal<QueuedMessage[]>([])
   readonly queue: ReadonlySignal<readonly QueuedMessage[]> = this.queueSignal
@@ -595,6 +602,7 @@ class SessionController implements ZookeeperSessionController {
       this.conversationIdsSignal.value = []
       this.conversationStatusesSignal.value = new Map()
       this.conversationQuestionsSignal.value = new Map()
+      this.conversationSummariesSignal.value = new Map()
     }
 
     let startingFreshConversation = false
@@ -813,6 +821,15 @@ class SessionController implements ZookeeperSessionController {
           if (question) questions.set(id, question)
           else questions.delete(id)
           this.conversationQuestionsSignal.value = questions
+        }
+        const summary = getConversationPromptSummary(conversation)
+        if (
+          summary &&
+          this.conversationSummariesSignal.peek().get(id) !== summary
+        ) {
+          const summaries = new Map(this.conversationSummariesSignal.peek())
+          summaries.set(id, summary)
+          this.conversationSummariesSignal.value = summaries
         }
       }
     }
