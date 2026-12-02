@@ -14,9 +14,11 @@ import {
 } from '@src/lib/zookeeper/projectFiles'
 
 interface ZookeeperFileRequestProcessorDependencies {
+  initialLastMessageId?: number
   history: ZookeeperEditPatchHistory
   getProject: () => Project | undefined
   isEditorCurrent: () => boolean
+  isBackground: () => boolean
   isSessionCurrent: () => boolean
   kclManager: KclManager
   projectOperations: Pick<ProjectOperationsService, 'applyEdits'>
@@ -70,7 +72,9 @@ export class ZookeeperFileRequestProcessor {
 
   constructor(
     private readonly deps: ZookeeperFileRequestProcessorDependencies
-  ) {}
+  ) {
+    this.lastMessageId = deps.initialLastMessageId
+  }
 
   dispose() {
     if (!this.disposed) {
@@ -136,10 +140,12 @@ export class ZookeeperFileRequestProcessor {
       () => this.deps.onEditApplied(lastResponse)
     )
 
-    this.deps.kclManager.engineCommandManager.modelingSend({
-      type: 'Set selection',
-      data: { selection: {}, selectionType: 'singleCodeCursor' },
-    })
+    if (this.deps.isEditorCurrent()) {
+      this.deps.kclManager.engineCommandManager.modelingSend({
+        type: 'Set selection',
+        data: { selection: {}, selectionType: 'singleCodeCursor' },
+      })
+    }
   }
 
   private async waitForQueuedRequests() {
@@ -229,7 +235,9 @@ export class ZookeeperFileRequestProcessor {
           activeRelativePath
       )
     const shouldRecordHistory = Boolean(
-      requestProjectPath && payload.zookeeperEditPatch?.changed_files?.length
+      requestProjectPath &&
+        !this.deps.isBackground() &&
+        payload.zookeeperEditPatch?.changed_files?.length
     )
     const activeFileOutput = payload.files.find(
       (file) =>
@@ -282,7 +290,8 @@ export class ZookeeperFileRequestProcessor {
         let dispatched = false
         const canFinish = () =>
           dispatched
-            ? requestProjectIsCurrent() && this.deps.isEditorCurrent()
+            ? requestProjectIsCurrent() &&
+              (this.deps.isEditorCurrent() || this.deps.isBackground())
             : requestIsCurrent()
         const cancelHistory = () => {
           if (shouldRecordHistory)
@@ -338,19 +347,27 @@ export class ZookeeperFileRequestProcessor {
                 normalizeKCLFileDeletePath(file.requestedFileName) ===
                 currentRelative
             )
-            await this.deps.history.complete({
-              activeFileDeleted,
-              activeFilePath,
-              activeFileRequestedCode: activeFileOutput?.requestedCode,
-              currentFilePath: currentFile ? kclManager.path : undefined,
-              currentFileRequestedCode: currentFile?.requestedCode,
-              exchangeId: request.exchangeId,
-              requestIsCurrent: canFinish,
-              patch: payload.zookeeperEditPatch,
-              projectPath: requestProjectPath,
-            })
+            if (this.deps.isBackground()) {
+              cancelHistory()
+            } else {
+              await this.deps.history.complete({
+                activeFileDeleted,
+                activeFilePath,
+                activeFileRequestedCode: activeFileOutput?.requestedCode,
+                currentFilePath: currentFile ? kclManager.path : undefined,
+                currentFileRequestedCode: currentFile?.requestedCode,
+                exchangeId: request.exchangeId,
+                requestIsCurrent: canFinish,
+                patch: payload.zookeeperEditPatch,
+                projectPath: requestProjectPath,
+              })
+            }
           }
           if (!requestIsCurrent() || !canFinish()) return
+          if (this.deps.isBackground()) {
+            onApplied()
+            return
+          }
           await session.refreshProject()
           if (!requestIsCurrent() || !canFinish()) return
           if (

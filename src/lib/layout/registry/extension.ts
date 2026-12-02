@@ -11,6 +11,7 @@ import {
   createLayoutWithMetadata,
   defaultLayout,
   loadLayout,
+  parseLayoutWithMigrations,
   saveLayout,
   setLayoutSaveHandler,
   togglePaneLayoutNode,
@@ -201,7 +202,13 @@ export const createLayoutExtension = (
             settingsSnapshot.layout.configs.current[layoutConfigName] ??
             settingsSnapshot.layout.configs.current.default
           if (settingsLayout) {
-            layoutSignal.value = structuredClone(settingsLayout.layout)
+            const migrated = parseLayoutWithMigrations(
+              structuredClone(settingsLayout)
+            )
+            layoutSignal.value =
+              migrated instanceof Error
+                ? structuredClone(runtimeDefaultLayout)
+                : migrated.layout
           } else {
             const legacyLayout = loadLayout(layoutConfigName)
             const fallbackLegacyLayout =

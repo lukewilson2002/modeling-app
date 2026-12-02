@@ -30,7 +30,7 @@ export const exportProjectArchiveAction: Action = {
   actionType: ActionType.ExportProjectArchive,
 }
 
-/** Temporary ID for getting the left toolbar of the layout */
+/** Legacy IDs for the modeling toolbars. */
 export enum DefaultLayoutToolbarID {
   Left = 'left-toolbar',
   Right = 'right-toolbar',
@@ -97,22 +97,11 @@ const primaryPane: Layout = {
   id: DefaultLayoutToolbarID.Left,
   label: 'left-toolbar',
   type: LayoutType.Panes,
-  side: isMobile() ? 'block-end' : 'inline-start',
+  side: isMobile() ? 'block-end' : 'inline-end',
   activeIndices: isDesktop() ? [0, 2] : [0],
   sizes: isDesktop() ? [50, 50] : [100],
   splitOrientation: 'block',
   children: [
-    ...(isMobile()
-      ? [
-          {
-            id: DefaultLayoutPaneID.Zookeeper,
-            label: 'Zookeeper',
-            type: LayoutType.Simple,
-            areaType: AreaType.Zookeeper,
-            icon: 'sparkles',
-          } satisfies PaneChild,
-        ]
-      : []),
     featureTreePaneConfig,
     {
       id: DefaultLayoutPaneID.Code,
@@ -191,42 +180,17 @@ const modelingPane: Layout = {
   type: LayoutType.Simple,
   areaType: AreaType.ModelingScene,
 }
-const secondaryPane: Layout = {
-  id: DefaultLayoutToolbarID.Right,
-  label: DefaultLayoutToolbarID.Right,
-  type: LayoutType.Panes,
-  side: 'inline-end',
-  activeIndices: [0],
-  sizes: [100],
-  splitOrientation: 'block',
-  children: [
-    {
-      id: DefaultLayoutPaneID.Zookeeper,
-      label: 'Zookeeper',
-      type: LayoutType.Simple,
-      areaType: AreaType.Zookeeper,
-      icon: 'sparkles',
-    },
-  ],
-}
-
 /**
  * The default layout has:
- * - a left (in LTR languages) sidebar with:
- *   - Feature tree (open)
- *   - code
- *   - variables
  * - the modeling view
- * - a right (in LTR languages) sidebar with:
- *   - Zookeeper
+ * - a right sidebar with project tools
+ * Zookeeper lives in the app shell to the left of this layout.
  */
 export const defaultLayoutConfig: Layout = {
   id: 'default',
   label: 'root',
   type: LayoutType.Splits,
   orientation: isMobile() ? 'block' : 'inline',
-  sizes: isMobile() ? [50, 50] : [20, 50, 30],
-  children: isMobile()
-    ? [modelingPane, primaryPane]
-    : [primaryPane, modelingPane, secondaryPane],
+  sizes: isMobile() ? [50, 50] : [70, 30],
+  children: [modelingPane, primaryPane],
 }

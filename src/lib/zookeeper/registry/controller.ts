@@ -71,6 +71,7 @@ export interface ZookeeperSessionController {
   clearConversation(): Promise<void>
   dispose(): Promise<void>
   reconnect(): void
+  rebindEditor(kclManager: KclManager): Promise<void>
   removeQueued(id: string): void
   resumeInterruptedTurn(): void
   sendOrQueue(
@@ -83,6 +84,37 @@ export interface ZookeeperSessionController {
 }
 
 type ZookeeperSnapshot = SnapshotFrom<ZookeeperManagerActor>
+const runningByBilling = new Map<
+  BillingRegistryService,
+  Set<SessionController>
+>()
+
+function setPromptRunning(
+  controller: SessionController,
+  billing: BillingRegistryService,
+  apiToken: string,
+  running: boolean
+) {
+  const active = runningByBilling.get(billing) ?? new Set<SessionController>()
+  const wasRunning = active.size > 0
+  if (running) {
+    active.add(controller)
+    runningByBilling.set(billing, active)
+  } else {
+    active.delete(controller)
+    if (active.size === 0) {
+      runningByBilling.delete(billing)
+    }
+  }
+  const isRunning = active.size > 0
+  zookeeperPromptRunningSignal.value = runningByBilling.size > 0
+  if (!wasRunning && isRunning) {
+    billing.send({ type: BillingTransition.UsageStarted })
+  } else if (wasRunning && !isRunning) {
+    billing.send({ type: BillingTransition.UsageEnded })
+    billing.send({ type: BillingTransition.Update, apiToken })
+  }
+}
 
 class SessionController implements ZookeeperSessionController {
   readonly actor: ZookeeperManagerActor
@@ -107,6 +139,7 @@ class SessionController implements ZookeeperSessionController {
   private apiToken: string
   private active = true
   private readonly projectId: string | undefined
+  private projectReference: Project | undefined
   private actorSubscription: Subscription | undefined
   private clearSubscription: Subscription | undefined
   private clearOperationGeneration = 0
@@ -128,6 +161,8 @@ class SessionController implements ZookeeperSessionController {
   private steeredId: string | null = null
   private stopProjectEffect: (() => void) | undefined
   private stopFileWriteProgressEffect: (() => void) | undefined
+  private finishRebindWait: (() => void) | undefined
+  private rebindInFlight: Promise<void> | undefined
   private readonly fileWriteToastId =
     `zookeeper-file-write:${crypto.randomUUID()}`
   private wasPromptRunning = false
@@ -138,58 +173,21 @@ class SessionController implements ZookeeperSessionController {
   private lastCloudChange?: CloudProjectToolChange
   private readonly cloudToolCalls = new Set<string>()
 
-  private readonly legacyHistory: ZookeeperEditPatchHistory
-  private readonly legacyFileRequestProcessor: ZookeeperFileRequestProcessor
+  private legacyHistory: ZookeeperEditPatchHistory
+  private legacyFileRequestProcessor: ZookeeperFileRequestProcessor
 
   constructor(private readonly deps: ZookeeperSessionControllerDependencies) {
     this.apiToken = deps.apiToken
     this.projectId = deps.projectId
     this.projectPath = deps.projectPath
+    this.projectReference = deps.project.value?.projectIORefSignal.value
     this.actor = createZookeeperManagerActor(deps.apiToken)
     this.legacyHistory = new ZookeeperEditPatchHistory(
       deps.kclManager,
       deps.fileOperations
     )
-    this.legacyFileRequestProcessor = new ZookeeperFileRequestProcessor({
-      getProject: () => this.getProject(),
-      history: this.legacyHistory,
-      isEditorCurrent: () => {
-        const editor = this.getZdsProject()?.executingEditor.value
-        return (
-          editor === deps.kclManager ||
-          (this.active && (editor === null || editor === undefined))
-        )
-      },
-      isSessionCurrent: () => this.active && this.getZdsProject() !== undefined,
-      kclManager: deps.kclManager,
-      session: deps.session,
-      projectOperations: deps.projectOperations,
-      onQueueIdle: () => {
-        const snapshot = this.actor.getSnapshot()
-        this.continueCheck(snapshot, this.resumeInterruptedTurnPending)
-        this.flushQueue(snapshot)
-      },
-      onEditApplied: (response) => {
-        this.actor.send({
-          type: ZookeeperManagerTransitions.EditApplied,
-          response,
-        })
-      },
-    })
-
-    this.stopFileWriteProgressEffect = effect(() => {
-      const progress = this.legacyFileRequestProcessor.fileWriteProgress.value
-      if (!progress) {
-        toast.dismiss(this.fileWriteToastId)
-        return
-      }
-      toast.loading(
-        progress.total > 0
-          ? `${progress.written} of ${progress.total} files written`
-          : 'Updating project files...',
-        { id: this.fileWriteToastId, position: 'bottom-center' }
-      )
-    })
+    this.legacyFileRequestProcessor = this.createFileRequestProcessor()
+    this.startFileWriteProgressEffect()
 
     this.actorSubscription = this.actor.subscribe((snapshot) => {
       this.handleSnapshot(snapshot)
@@ -227,6 +225,56 @@ class SessionController implements ZookeeperSessionController {
     this.handleSnapshot(this.actor.getSnapshot())
   }
 
+  private createFileRequestProcessor(initialLastMessageId?: number) {
+    const deps = this.deps
+    return new ZookeeperFileRequestProcessor({
+      initialLastMessageId,
+      getProject: () => this.getProject(),
+      history: this.legacyHistory,
+      isEditorCurrent: () => {
+        const project = this.getZdsProject()
+        const editor = project?.executingEditor.value
+        return (
+          project !== undefined &&
+          (editor === deps.kclManager ||
+            (this.active && (editor === null || editor === undefined)))
+        )
+      },
+      isBackground: () => this.getReadyZdsProject() === undefined,
+      isSessionCurrent: () => this.active,
+      kclManager: deps.kclManager,
+      session: deps.session,
+      projectOperations: deps.projectOperations,
+      onQueueIdle: () => {
+        const snapshot = this.actor.getSnapshot()
+        this.continueCheck(snapshot, this.resumeInterruptedTurnPending)
+        this.flushQueue(snapshot)
+      },
+      onEditApplied: (response) => {
+        this.actor.send({
+          type: ZookeeperManagerTransitions.EditApplied,
+          response,
+        })
+      },
+    })
+  }
+
+  private startFileWriteProgressEffect() {
+    this.stopFileWriteProgressEffect = effect(() => {
+      const progress = this.legacyFileRequestProcessor.fileWriteProgress.value
+      if (!progress) {
+        toast.dismiss(this.fileWriteToastId)
+        return
+      }
+      toast.loading(
+        progress.total > 0
+          ? `${progress.written} of ${progress.total} files written`
+          : 'Updating project files...',
+        { id: this.fileWriteToastId, position: 'bottom-center' }
+      )
+    })
+  }
+
   updateAuthToken(apiToken: string) {
     if (!this.active || this.apiToken === apiToken) {
       return
@@ -236,6 +284,79 @@ class SessionController implements ZookeeperSessionController {
       type: ZookeeperManagerTransitions.AuthTokenChanged,
       apiToken,
     })
+  }
+
+  async rebindEditor(kclManager: KclManager): Promise<void> {
+    if (!this.active || this.deps.kclManager === kclManager) {
+      return
+    }
+    if (this.rebindInFlight) {
+      await this.rebindInFlight
+      return this.rebindEditor(kclManager)
+    }
+
+    const rebind = this.performRebind(kclManager)
+    this.rebindInFlight = rebind
+    try {
+      await rebind
+    } finally {
+      if (this.rebindInFlight === rebind) {
+        this.rebindInFlight = undefined
+      }
+    }
+  }
+
+  private async performRebind(kclManager: KclManager): Promise<void> {
+    if (this.actor.getSnapshot().context.awaitingResponse) {
+      await new Promise<void>((resolve) => {
+        let subscription: Subscription | undefined
+        let finished = false
+        const finish = () => {
+          if (finished) {
+            return
+          }
+          finished = true
+          subscription?.unsubscribe()
+          this.finishRebindWait = undefined
+          resolve()
+        }
+        this.finishRebindWait = finish
+        subscription = this.actor.subscribe((snapshot) => {
+          if (!this.active || !snapshot.context.awaitingResponse) {
+            finish()
+          }
+        })
+        if (finished) {
+          subscription.unsubscribe()
+        } else if (!this.actor.getSnapshot().context.awaitingResponse) {
+          finish()
+        }
+      })
+    }
+    if (!this.active) {
+      return
+    }
+    await this.legacyFileRequestProcessor.dispose()
+    if (!this.active) {
+      return
+    }
+    this.stopFileWriteProgressEffect?.()
+    this.legacyHistory.finishPending()
+    this.legacyHistory.dispose()
+    this.deps.kclManager = kclManager
+    this.projectReference =
+      this.getZdsProject()?.projectIORefSignal.value ?? this.projectReference
+    this.legacyHistory = new ZookeeperEditPatchHistory(
+      kclManager,
+      this.deps.fileOperations
+    )
+    this.legacyFileRequestProcessor = this.createFileRequestProcessor(
+      this.actor.getSnapshot().context.lastMessageId
+    )
+    this.startFileWriteProgressEffect()
+    const snapshot = this.actor.getSnapshot()
+    this.continueCheck(snapshot, this.resumeInterruptedTurnPending)
+    this.flushQueue(snapshot)
   }
 
   sendOrQueue(
@@ -455,6 +576,7 @@ class SessionController implements ZookeeperSessionController {
     }
 
     this.active = false
+    this.finishRebindWait?.()
     this.clearOperationGeneration += 1
     this.continueCheckGeneration += 1
     this.clearReconnectTimer()
@@ -472,13 +594,8 @@ class SessionController implements ZookeeperSessionController {
 
     if (this.wasPromptRunning) {
       this.wasPromptRunning = false
-      this.deps.billing.send({ type: BillingTransition.UsageEnded })
-      this.deps.billing.send({
-        type: BillingTransition.Update,
-        apiToken: this.apiToken,
-      })
+      setPromptRunning(this, this.deps.billing, this.apiToken, false)
     }
-    zookeeperPromptRunningSignal.value = false
     this.legacyHistory.finishPending()
     const workerDisposal = this.legacyFileRequestProcessor
       .dispose()
@@ -513,7 +630,9 @@ class SessionController implements ZookeeperSessionController {
   }
 
   private getProject(): Project | undefined {
-    return this.getZdsProject()?.projectIORefSignal.value
+    return (
+      this.getZdsProject()?.projectIORefSignal.value ?? this.projectReference
+    )
   }
 
   private async process(
@@ -717,22 +836,12 @@ class SessionController implements ZookeeperSessionController {
   }
 
   private updateBilling(isPromptRunning: boolean) {
-    zookeeperPromptRunningSignal.value = isPromptRunning
     if (isPromptRunning === this.wasPromptRunning) {
       return
     }
 
     this.wasPromptRunning = isPromptRunning
-    if (isPromptRunning) {
-      this.deps.billing.send({ type: BillingTransition.UsageStarted })
-      return
-    }
-
-    this.deps.billing.send({ type: BillingTransition.UsageEnded })
-    this.deps.billing.send({
-      type: BillingTransition.Update,
-      apiToken: this.apiToken,
-    })
+    setPromptRunning(this, this.deps.billing, this.apiToken, isPromptRunning)
   }
 
   private saveConversationId(snapshot: ZookeeperSnapshot) {

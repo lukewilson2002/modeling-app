@@ -7,6 +7,7 @@ import { browserSaveFile } from '@src/lib/browserSaveFile'
 import type { AreaTypeComponentProps } from '@src/lib/layout'
 import { ZookeeperConversationPane } from '@src/lib/zookeeper/components/ZookeeperConversationPane'
 import type { ZookeeperSessionController } from '@src/lib/zookeeper/registry/controller'
+import type { ModelingMachineContext } from '@src/machines/modelingSharedTypes'
 import {
   ZookeeperConversationToMarkdown,
   type ZookeeperManagerActor,
@@ -17,28 +18,48 @@ export function ZookeeperConversationPaneWrapper(
     controller: ZookeeperSessionController
   }
 ) {
+  const { context: contextModeling } = useModelingContext()
+
+  return (
+    <ZookeeperConversationPanel
+      controller={props.controller}
+      id={props.layout.id}
+      title={props.layout.label}
+      onClose={props.onClose}
+      selectionRanges={contextModeling.selectionRanges}
+    />
+  )
+}
+
+export function ZookeeperConversationPanel({
+  controller,
+  id,
+  title,
+  onClose,
+  selectionRanges,
+}: {
+  controller: ZookeeperSessionController
+  id: string
+  title: string
+  onClose?: () => void
+  selectionRanges: ModelingMachineContext['selectionRanges'] | null
+}) {
   const { auth, settings } = useApp()
   const settingsValues = settings.useSettings()
   const user = auth.useUser()
-  const { context: contextModeling } = useModelingContext()
-  const { controller } = props
 
   return (
-    <LayoutPanel
-      title={props.layout.label}
-      id={`${props.layout.id}-pane`}
-      className="border-none"
-    >
+    <LayoutPanel title={title} id={`${id}-pane`} className="border-none">
       <LayoutPanelHeader
-        id={props.layout.id}
+        id={id}
         icon="sparkles"
         title="Zookeeper"
-        onClose={props.onClose}
+        onClose={onClose}
         Menu={<ZookeeperConversationMenu actor={controller.actor} />}
       />
       <ZookeeperConversationPane
         controller={controller}
-        selectionRanges={contextModeling.selectionRanges}
+        selectionRanges={selectionRanges}
         zookeeperMode={settingsValues.app.zookeeperMode}
         userAvatarSrc={user?.image}
         onMlCopilotModeChange={(mode) => {

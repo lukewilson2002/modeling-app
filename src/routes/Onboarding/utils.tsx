@@ -47,6 +47,7 @@ import {
 import { err, reportRejection, trap } from '@src/lib/trap'
 import type { commandBarMachine } from '@src/machines/commandBarMachine'
 import type { SettingsActorType } from '@src/machines/settingsMachine'
+import { appShellRailsFacet } from '@src/registry/contracts/appShell'
 import toast from 'react-hot-toast'
 
 // Get the 1-indexed step number of the current onboarding step
@@ -616,24 +617,44 @@ export function useOnboardingPanes(
   onMount: DefaultLayoutPaneID[] | undefined = [],
   onUnmount: DefaultLayoutPaneID[] | undefined = []
 ) {
-  const { layout } = useApp()
+  const { layout, registry } = useApp()
   useEffect(() => {
+    const rail = registry
+      .observe(appShellRailsFacet)
+      .value.find((entry) => entry.id === 'zookeeper')
+    if (onMount.includes(DefaultLayoutPaneID.Zookeeper)) {
+      rail?.open?.()
+    } else {
+      rail?.close?.()
+    }
     layout.set(
-      setOpenPanes(structuredClone(layout.get() || defaultLayout), onMount)
+      setOpenPanes(
+        structuredClone(layout.get() || defaultLayout),
+        onMount.filter((pane) => pane !== DefaultLayoutPaneID.Zookeeper)
+      )
     )
 
-    return () =>
+    return () => {
+      if (onUnmount.includes(DefaultLayoutPaneID.Zookeeper)) {
+        rail?.open?.()
+      } else {
+        rail?.close?.()
+      }
       layout.set(
-        setOpenPanes(structuredClone(layout.get() || defaultLayout), onUnmount)
+        setOpenPanes(
+          structuredClone(layout.get() || defaultLayout),
+          onUnmount.filter((pane) => pane !== DefaultLayoutPaneID.Zookeeper)
+        )
       )
-  }, [onMount, onUnmount, layout])
+    }
+  }, [onMount, onUnmount, layout, registry])
 }
 
 export function useApplyRememberedOnboardingWorkflow(
   pathname: string,
   onboardingStatus: OnboardingStatus
 ) {
-  const { layout } = useApp()
+  const { layout, registry } = useApp()
 
   useEffect(() => {
     if (!shouldApplyRememberedOnboardingWorkflow(pathname, onboardingStatus)) {
@@ -645,15 +666,24 @@ export function useApplyRememberedOnboardingWorkflow(
       return
     }
 
+    if (preferredOpenPanes.includes(DefaultLayoutPaneID.Zookeeper)) {
+      registry
+        .observe(appShellRailsFacet)
+        .value.find((entry) => entry.id === 'zookeeper')
+        ?.open?.()
+    }
+
     // Apply after onboarding is fully closed so step unmount cleanups cannot
     // overwrite the remembered workflow layout.
     layout.set(
       setOpenPanes(
         structuredClone(layout.get() || defaultLayout),
-        preferredOpenPanes
+        preferredOpenPanes.filter(
+          (pane) => pane !== DefaultLayoutPaneID.Zookeeper
+        )
       )
     )
-  }, [layout, onboardingStatus, pathname])
+  }, [layout, onboardingStatus, pathname, registry])
 }
 
 export function isModelingCmdGroupReady(

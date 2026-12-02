@@ -23,6 +23,7 @@ import {
 import { reportRejection } from '@src/lib/trap'
 import { modelingMachine } from '@src/machines/modelingMachine'
 import type { WebContentSendPayload } from '@src/menu/channels'
+import { appShellRailsFacet } from '@src/registry/contracts/appShell'
 import { MODE_MODELING_COMMAND_SCOPE } from '@src/registry/contracts/commands'
 import { keymapService } from '@src/registry/contracts/keymap'
 import { useMachine } from '@xstate/react'
@@ -124,7 +125,10 @@ export const ModelingMachineProvider = ({
     } else if (data.menuLabel === 'View.Panes.Logs') {
       layout.openPane(DefaultLayoutPaneID.Logs)
     } else if (data.menuLabel === 'View.Panes.Zookeeper') {
-      layout.openPane(DefaultLayoutPaneID.Zookeeper)
+      registry
+        .observe(appShellRailsFacet)
+        .value.find((rail) => rail.id === 'zookeeper')
+        ?.open?.()
     } else if (data.menuLabel === 'Design.Start sketch') {
       modelingSend({
         type: 'Enter sketch',

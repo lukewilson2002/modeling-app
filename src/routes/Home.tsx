@@ -633,12 +633,12 @@ const Home = () => {
     e.preventDefault()
   })
   return (
-    <div className="relative flex flex-col items-stretch h-screen w-screen overflow-hidden">
+    <div className="relative flex flex-col items-stretch h-screen w-full overflow-hidden">
       <AppHeader nativeFileMenuCreated={nativeFileMenuCreated} />
       <div className="overflow-hidden self-stretch w-full flex-1 home-layout max-w-4xl lg:max-w-5xl xl:max-w-7xl px-4 mx-auto mt-8 lg:mt-24 lg:px-0">
         <aside
           data-testid="home-sidebar"
-          className="grid sm:grid-cols-2 lg:row-span-2 lg:mb-12 lg:flex flex-col justify-between"
+          className="grid sm:grid-cols-2 lg:col-start-3 lg:row-span-2 lg:mb-12 lg:flex flex-col justify-between xl:col-start-4"
         >
           <ul className="flex flex-col">
             {needsToOnboard(onboardingStatus) && (
@@ -802,9 +802,9 @@ const Home = () => {
               />
             ) : undefined
           }
-          className="lg:col-start-2 lg:-col-end-1"
+          className="lg:col-start-1 lg:col-end-3 xl:col-end-4"
         />
-        <div className="home-project-list min-h-0 lg:col-start-2 lg:-col-end-1">
+        <div className="home-project-list min-h-0 lg:col-start-1 lg:col-end-3 xl:col-end-4">
           {libraryId ? (
             <ProjectGrid
               projectShellEnabled={projectShellEnabled}

@@ -4,22 +4,20 @@ import {
   type ReadonlySignal,
   signal,
 } from '@preact/signals-core'
-import { useSignals } from '@preact/signals-react/runtime'
-import { LayoutPanel, LayoutPanelHeader } from '@src/components/layout/Panel'
-import { Spinner } from '@src/components/Spinner'
 import env, { getEnvironmentNameFromEnv } from '@src/env'
 import type { KclManager } from '@src/lang/KclManager'
 import type { BillingRegistryService } from '@src/lib/billing'
-import { DefaultLayoutPaneID } from '@src/lib/layout/configs/default'
-import { AreaType, type AreaTypeComponentProps } from '@src/lib/layout/types'
-import { getOpenPanes } from '@src/lib/layout/utils'
 import type { ZDSProject } from '@src/lib/projectSession'
 import type {
   ZookeeperSessionController,
   ZookeeperSessionControllerDependencies,
 } from '@src/lib/zookeeper/registry/controller'
 import { makeProjectZookeeperConversationStore } from '@src/lib/zookeeper/zookeeperConversationStore'
-import { zookeeperPromptRunningSignal } from '@src/lib/zookeeper/zookeeperPromptState'
+import {
+  ProjectWriteLocks,
+  type ProjectWriteLease,
+} from '@src/lib/zookeeper/projectWriteLocks'
+import { appShellRailsFacet } from '@src/registry/contracts/appShell'
 import {
   observations as authObservations,
   type AuthRegistryService,
@@ -30,7 +28,6 @@ import {
   type FileOperationsRegistryService,
   type ProjectOperationsService,
 } from '@src/registry/contracts/fileOperations'
-import { layoutAreaLibraryFacet } from '@src/registry/contracts/layout'
 import {
   observations as projectSessionObservations,
   type ProjectSessionService,
@@ -42,18 +39,12 @@ import {
 import { factory as defineFactory, contribute, type Factory } from 'plankton'
 import { lazy, Suspense } from 'react'
 import { observations as billingObservations } from '@src/lib/billing/registry/contract'
-
-import { observations as layoutObservations } from '@src/lib/layout/registry/contract'
-
-const ZookeeperConversationPaneWrapper = lazy(async () => {
-  const { ZookeeperConversationPaneWrapper } = await import(
-    '@src/lib/zookeeper/components/ZookeeperConversationPaneWrapper'
+const ZookeeperAppRail = lazy(async () => {
+  const { ZookeeperAppRail } = await import(
+    '@src/lib/zookeeper/components/ZookeeperAppRail'
   )
-  return {
-    default: ZookeeperConversationPaneWrapper,
-  }
+  return { default: ZookeeperAppRail }
 })
-type ZookeeperRuntime = ReturnType<typeof createZookeeperRuntime>
 type ZookeeperRuntimeServices = {
   auth: ReadonlySignal<AuthRegistryService | undefined>
   billing: ReadonlySignal<BillingRegistryService | undefined>
@@ -70,9 +61,19 @@ type ZookeeperSessionControllerModule = {
 type ZookeeperActivation = {
   apiToken: string
   controller?: ZookeeperSessionController
+  defaultFile: string
   kclManager: KclManager
   project: ReadonlySignal<ZDSProject | undefined>
   projectId: string | undefined
+  projectName: string
+  projectPath: string
+  rebindTarget?: KclManager
+  writeLease: ProjectWriteLease
+}
+export type ZookeeperSessionEntry = {
+  controller: ZookeeperSessionController
+  defaultFile: string
+  projectName: string
   projectPath: string
 }
 const loadZookeeperSessionController = () =>
@@ -80,6 +81,7 @@ const loadZookeeperSessionController = () =>
 const CONTROLLER_LOAD_RETRY_DELAY_MS = 1_000
 const pendingSessionDisposals = new Map<string, Promise<void>>()
 const pendingEditorDisposals = new WeakMap<KclManager, Promise<void>>()
+const projectWriteLocks = new ProjectWriteLocks()
 function trackSessionDisposal(
   projectPath: string,
   kclManager: KclManager,
@@ -121,6 +123,7 @@ export function createZookeeperRuntime(
   loadController: () => Promise<ZookeeperSessionControllerModule> = loadZookeeperSessionController
 ) {
   const session = signal<ZookeeperSessionController | undefined>(undefined)
+  const sessions = signal<readonly ZookeeperSessionEntry[]>([])
   const currentZdsProject = computed(
     () => services.projectSession.value?.project.value
   )
@@ -128,18 +131,21 @@ export function createZookeeperRuntime(
     () => currentZdsProject.value?.projectIORefSignal?.value
   )
   let activation: ZookeeperActivation | undefined
+  const activations = new Map<string, ZookeeperActivation>()
   let disposed = false
   let stopObserver: (() => void) | undefined
   let waitingForDisposal: Promise<void> | undefined
+  let waitingForWriteLock: Promise<void> | undefined
   let controllerLoadRetry: ReturnType<typeof setTimeout> | undefined
   let runtimeDisposal: Promise<void> | undefined
   const controllerDisposals = new Set<Promise<void>>()
   const disposeController = (
     controller: ZookeeperSessionController,
     projectPath: string,
-    kclManager: KclManager
+    kclManager: KclManager,
+    writeLease: ProjectWriteLease
   ) => {
-    const disposal = controller.dispose()
+    const disposal = controller.dispose().finally(() => writeLease.release())
     controllerDisposals.add(disposal)
     trackSessionDisposal(projectPath, kclManager, disposal)
     const finish = () => controllerDisposals.delete(disposal)
@@ -154,17 +160,72 @@ export function createZookeeperRuntime(
       reconcile()
     }, CONTROLLER_LOAD_RETRY_DELAY_MS)
   }
-  const deactivate = () => {
-    const previous = activation
+  const publishSessions = () => {
+    sessions.value = [...activations.values()].flatMap((entry) =>
+      entry.controller
+        ? [
+            {
+              projectPath: entry.projectPath,
+              projectName: entry.projectName,
+              defaultFile: entry.defaultFile,
+              controller: entry.controller,
+            },
+          ]
+        : []
+    )
+  }
+  const park = () => {
     activation = undefined
     session.value = undefined
-    if (previous?.controller) {
+  }
+  const deactivate = (previous: ZookeeperActivation) => {
+    if (activation === previous) {
+      park()
+    }
+    if (activations.get(previous.projectPath) !== previous) {
+      return
+    }
+    activations.delete(previous.projectPath)
+    publishSessions()
+    if (previous.controller) {
       disposeController(
         previous.controller,
         previous.projectPath,
-        previous.kclManager
+        previous.kclManager,
+        previous.writeLease
       )
+    } else {
+      previous.writeLease.release()
     }
+  }
+  const deactivateAll = () => {
+    for (const entry of [...activations.values()]) {
+      deactivate(entry)
+    }
+  }
+  const rebind = (entry: ZookeeperActivation, kclManager: KclManager) => {
+    activation = entry
+    session.value = entry.controller
+    if (!entry.controller || entry.rebindTarget === kclManager) {
+      return
+    }
+    entry.rebindTarget = kclManager
+    void entry.controller
+      .rebindEditor(kclManager)
+      .then(() => {
+        if (disposed || activations.get(entry.projectPath) !== entry) {
+          return
+        }
+        entry.kclManager = kclManager
+        entry.rebindTarget = undefined
+        reconcile()
+      })
+      .catch((error: unknown) => {
+        if (activations.get(entry.projectPath) === entry) {
+          entry.rebindTarget = undefined
+          console.error('Failed to rebind the Zookeeper editor.', error)
+        }
+      })
   }
   const waitForSessionDisposal = (
     projectPath: string,
@@ -222,6 +283,28 @@ export function createZookeeperRuntime(
       kclManager.path === executingFile?.path
     const apiToken = auth?.token.value ?? ''
     const isLoggedIn = auth?.isLoggedIn.value ?? false
+    if (!isLoggedIn) {
+      deactivateAll()
+      return
+    }
+    for (const entry of activations.values()) {
+      if (entry.apiToken !== apiToken) {
+        entry.apiToken = apiToken
+        entry.controller?.updateAuthToken(apiToken)
+      }
+    }
+    if (
+      activation &&
+      activation.projectPath === projectPath &&
+      activation.projectId === projectId &&
+      kclManager &&
+      editorReady &&
+      activation.kclManager !== kclManager &&
+      activation.controller
+    ) {
+      rebind(activation, kclManager)
+      return
+    }
     if (
       activation &&
       (activation.projectPath !== projectPath ||
@@ -230,7 +313,14 @@ export function createZookeeperRuntime(
           kclManager !== undefined &&
           activation.kclManager !== kclManager))
     ) {
-      deactivate()
+      if (
+        activation.projectPath !== projectPath &&
+        activation.kclManager !== kclManager
+      ) {
+        park()
+      } else {
+        deactivate(activation)
+      }
     }
     const currentActivation = activation
     if (
@@ -238,14 +328,6 @@ export function createZookeeperRuntime(
       currentActivation.projectPath === projectPath &&
       currentActivation.projectId === projectId
     ) {
-      if (!isLoggedIn) {
-        deactivate()
-        return
-      }
-      if (currentActivation.apiToken !== apiToken) {
-        currentActivation.apiToken = apiToken
-        currentActivation.controller?.updateAuthToken(apiToken)
-      }
       return
     }
     if (projectPath && waitForSessionDisposal(projectPath, kclManager)) {
@@ -256,7 +338,6 @@ export function createZookeeperRuntime(
       !kclManager ||
       !editorReady ||
       !settingsMatchProject ||
-      !isLoggedIn ||
       !apiToken.trim() ||
       !billing ||
       !fileOperations ||
@@ -265,17 +346,51 @@ export function createZookeeperRuntime(
     ) {
       return
     }
+    const previous = activations.get(projectPath)
+    if (previous) {
+      if (previous.projectId === projectId) {
+        if (previous.kclManager !== kclManager && previous.controller) {
+          rebind(previous, kclManager)
+        } else {
+          activation = previous
+          session.value = previous.controller
+        }
+        return
+      }
+      deactivate(previous)
+      if (waitForSessionDisposal(projectPath, kclManager)) {
+        return
+      }
+    }
+    const writeLease = projectWriteLocks.acquire(
+      projectPath,
+      crypto.randomUUID()
+    )
+    if (writeLease instanceof Error) {
+      if (!waitingForWriteLock) {
+        waitingForWriteLock = projectWriteLocks.whenAvailable(projectPath)
+        void waitingForWriteLock.then(() => {
+          waitingForWriteLock = undefined
+          reconcile()
+        })
+      }
+      return
+    }
     const next: ZookeeperActivation = {
       apiToken,
+      defaultFile: projectRef.default_file,
       kclManager,
       project: currentZdsProject,
       projectId,
+      projectName: projectRef.name,
       projectPath,
+      writeLease,
     }
     activation = next
+    activations.set(projectPath, next)
     void loadController()
       .then(({ createZookeeperSessionController }) => {
-        if (disposed || activation !== next) {
+        if (disposed || activations.get(projectPath) !== next) {
           return
         }
         const controller = createZookeeperSessionController({
@@ -294,18 +409,26 @@ export function createZookeeperRuntime(
           projectOperations,
           session: projectSession,
         })
-        if (disposed || activation !== next) {
-          disposeController(controller, next.projectPath, next.kclManager)
+        if (disposed || activations.get(projectPath) !== next) {
+          disposeController(
+            controller,
+            next.projectPath,
+            next.kclManager,
+            next.writeLease
+          )
           return
         }
         next.controller = controller
-        session.value = controller
+        publishSessions()
+        if (activation === next) {
+          session.value = controller
+        }
       })
       .catch((error: unknown) => {
-        if (disposed || activation !== next) {
+        if (disposed || activations.get(projectPath) !== next) {
           return
         }
-        activation = undefined
+        deactivate(next)
         console.error('Failed to start the Zookeeper session.', error)
         scheduleControllerLoadRetry()
       })
@@ -317,11 +440,11 @@ export function createZookeeperRuntime(
     stopObserver = effect(reconcile)
   }
 
-  // Runtime services are installed after registry items are flattened.
-  queueMicrotask(observe)
   return {
     currentProject,
     session,
+    sessions,
+    start: observe,
     dispose() {
       if (runtimeDisposal) {
         return runtimeDisposal
@@ -329,7 +452,7 @@ export function createZookeeperRuntime(
       disposed = true
       stopObserver?.()
       clearTimeout(controllerLoadRetry)
-      deactivate()
+      deactivateAll()
       runtimeDisposal = waitForDisposals([
         ...controllerDisposals,
         ...(waitingForDisposal ? [waitingForDisposal] : []),
@@ -338,58 +461,8 @@ export function createZookeeperRuntime(
     },
   }
 }
-function ZookeeperPaneLoading({
-  layout,
-  onClose,
-}: Pick<AreaTypeComponentProps, 'layout' | 'onClose'>) {
-  return (
-    <LayoutPanel
-      title={layout.label}
-      id={`${layout.id}-pane`}
-      className="border-none"
-    >
-      <LayoutPanelHeader
-        id={layout.id}
-        icon="sparkles"
-        title="Zookeeper"
-        onClose={onClose}
-      />
-      <output className="flex flex-1 flex-col items-center justify-center text-primary">
-        <Spinner />
-        <p className="mt-4 text-base">Starting Zookeeper...</p>
-      </output>
-    </LayoutPanel>
-  )
-}
-export function ZookeeperPaneOutlet({
-  layout,
-  onClose,
-  runtime,
-}: AreaTypeComponentProps & {
-  runtime: ZookeeperRuntime
-}) {
-  useSignals()
-  const project = runtime.currentProject.value
-  const controller = runtime.session.value
-  const projectPath = project?.path
-  if (!project || !controller || controller.projectPath !== projectPath) {
-    return <ZookeeperPaneLoading layout={layout} onClose={onClose} />
-  }
-  return (
-    <Suspense
-      fallback={<ZookeeperPaneLoading layout={layout} onClose={onClose} />}
-    >
-      <ZookeeperConversationPaneWrapper
-        layout={layout}
-        onClose={onClose}
-        controller={controller}
-      />
-    </Suspense>
-  )
-}
 export const zookeeperRuntimeRegistryItem: Factory = defineFactory({
   dependencies: {
-    layout: layoutObservations,
     auth: authObservations,
     billing: billingObservations,
     fileOperations: fileOperationsObservations,
@@ -398,14 +471,12 @@ export const zookeeperRuntimeRegistryItem: Factory = defineFactory({
   },
   key: 'zookeeper.runtime',
   create: ({
-    layout: layoutInputs,
     auth: authInputs,
     billing: billingInputs,
     fileOperations: fileOperationsInputs,
     projectSession: projectSessionInputs,
     settings: settingsInputs,
   }) => {
-    const layout = computed(() => layoutInputs.layoutService.current.value)
     const runtime = createZookeeperRuntime({
       auth: computed(() => authInputs.authService.current.value),
       billing: computed(() => billingInputs.billingService.current.value),
@@ -420,34 +491,31 @@ export const zookeeperRuntimeRegistryItem: Factory = defineFactory({
         () => fileOperationsInputs.projectOperationsService.current.value
       ),
     })
-    const PaneOutlet = (props: AreaTypeComponentProps) => (
-      <ZookeeperPaneOutlet {...props} runtime={runtime} />
+    const railOpen = signal(false)
+    const AppRail = () => (
+      <Suspense fallback={null}>
+        <ZookeeperAppRail
+          session={runtime.session}
+          sessions={runtime.sessions}
+          open={railOpen}
+        />
+      </Suspense>
     )
-    const areaLibrary = computed(() => {
-      const layoutSystem = layout.value
-      const isOpen =
-        layoutSystem !== undefined &&
-        getOpenPanes({
-          rootLayout: layoutSystem.signal.value,
-        }).includes(DefaultLayoutPaneID.Zookeeper)
-      return {
-        [AreaType.Zookeeper]: {
-          hide: () => false,
-          shortcut: 'Ctrl + T',
-          cssClassOverrides: {
-            button:
-              'bg-ml-green pressed:bg-transparent dark:!text-chalkboard-100 hover:dark:!text-inherit dark:pressed:!text-inherit',
-          },
-          icon:
-            !isOpen && zookeeperPromptRunningSignal.value
-              ? ('loading' as const)
-              : undefined,
-          Component: PaneOutlet,
-        },
-      }
-    })
     return {
-      items: [contribute(layoutAreaLibraryFacet, () => areaLibrary.value)],
+      start: () => runtime.start(),
+      items: [
+        contribute(appShellRailsFacet, () => ({
+          id: 'zookeeper',
+          side: 'start' as const,
+          Component: AppRail,
+          open: () => {
+            railOpen.value = true
+          },
+          close: () => {
+            railOpen.value = false
+          },
+        })),
+      ],
       dispose: () => runtime.dispose(),
     }
   },

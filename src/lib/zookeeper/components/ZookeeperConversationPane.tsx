@@ -23,7 +23,7 @@ import { useSearchParams } from 'react-router-dom'
 
 export const ZookeeperConversationPane = (props: {
   controller: ZookeeperSessionController
-  selectionRanges: ModelingMachineContext['selectionRanges']
+  selectionRanges: ModelingMachineContext['selectionRanges'] | null
   zookeeperMode: SettingsType['app']['zookeeperMode']
   userAvatarSrc?: string
   onMlCopilotModeChange?: (mode: MlCopilotModeId | undefined) => void
@@ -188,7 +188,11 @@ export const ZookeeperConversationPane = (props: {
       <ZookeeperConversation
         isLoading={conversation === undefined}
         isLoadingAttachments={isLoadingAttachments}
-        contexts={[{ type: 'selections', data: props.selectionRanges }]}
+        contexts={
+          props.selectionRanges
+            ? [{ type: 'selections', data: props.selectionRanges }]
+            : []
+        }
         conversation={conversation}
         canLoadOlderMessages={replayNextCursor !== undefined}
         isLoadingOlderMessages={replayPageRequestId !== undefined}

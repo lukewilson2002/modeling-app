@@ -1,6 +1,3 @@
-import { computed } from '@preact/signals-core'
-import { DefaultLayoutPaneID } from '@src/lib/layout/configs/default'
-import { getOpenPanes } from '@src/lib/layout/utils'
 import { zookeeperRuntimeRegistryItem } from '@src/lib/zookeeper/registry/runtime'
 
 import {
@@ -10,7 +7,6 @@ import {
 import { createZdsPlugin } from '@src/registry/createZdsPlugin'
 import { factory as defineFactory, contribute, type Factory } from 'plankton'
 import { createElement, lazy, Suspense } from 'react'
-import { observations as layoutObservations } from '@src/lib/layout/registry/contract'
 
 const ZookeeperCreditsMenu = lazy(async () => {
   const { ZookeeperCreditsMenu } = await import(
@@ -26,29 +22,18 @@ const ZookeeperCreditsStatusBarItem = () =>
     createElement(ZookeeperCreditsMenu)
   )
 const zookeeperCreditsStatusBarItem = defineFactory({
-  dependencies: { layout: layoutObservations },
   key: 'zookeeper.credits-status-bar-item',
-  create: ({ layout: layoutInputs }) => {
-    const layout = computed(() => layoutInputs.layoutService.current.value)
-    const item = computed(() => {
-      const layoutSystem = layout.value
-
-      return nullableStatusBarItem(
-        layoutSystem &&
-          getOpenPanes({ rootLayout: layoutSystem.signal.value }).includes(
-            DefaultLayoutPaneID.Zookeeper
-          )
-          ? {
-              id: 'zookeeper-credits',
-              scopes: ['file'],
-              component: ZookeeperCreditsStatusBarItem,
-            }
-          : null
-      )
-    })
-
+  create: () => {
     return {
-      items: [contribute(statusBarLocalItemsFacet, () => item.value)],
+      items: [
+        contribute(statusBarLocalItemsFacet, () =>
+          nullableStatusBarItem({
+            id: 'zookeeper-credits',
+            scopes: ['file'],
+            component: ZookeeperCreditsStatusBarItem,
+          })
+        ),
+      ],
     }
   },
 }) satisfies Factory
