@@ -48,6 +48,44 @@ describe('conversation status', () => {
     ).toBe('complete')
   })
 
+  it('marks an assistant question as waiting for a reply', () => {
+    expect(
+      getConversationStatus(
+        conversation([
+          {
+            responses: [
+              {
+                end_of_stream: {
+                  whole_response: 'Should this be 9 mm or 10 mm?',
+                },
+              },
+            ],
+            deltasAggregated: '',
+          },
+        ])
+      )
+    ).toBe('question')
+  })
+
+  it('keeps a question visible when choices follow it', () => {
+    expect(
+      getConversationStatus(
+        conversation([
+          {
+            responses: [
+              {
+                end_of_stream: {
+                  whole_response: 'Which size should I use?\n- 9 mm\n- 10 mm',
+                },
+              },
+            ],
+            deltasAggregated: '',
+          },
+        ])
+      )
+    ).toBe('question')
+  })
+
   it('shows a final error as failed even after an earlier answer', () => {
     expect(
       getConversationStatus(

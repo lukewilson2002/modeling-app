@@ -138,7 +138,7 @@ test.describe(
       })
     })
     test(
-      'Chat history can be cleared',
+      'A new chat keeps the previous conversation in the rail',
       { tag: ['@desktop', '@web'] },
       async ({ page, homePage, scene, toolbar, copilot }) => {
         let holdResponses = false
@@ -188,7 +188,7 @@ test.describe(
           expect(zookeeperConnectionCount).toBe(originalConnectionCount)
         })
 
-        await test.step('Confirm clearing the chat history', async () => {
+        await test.step('Start a new chat and keep the old one in the rail', async () => {
           await copilot.clearChatButton.click()
           holdResponses = false
           await page.getByRole('button', { name: 'Start new chat' }).click()
@@ -202,6 +202,12 @@ test.describe(
             0
           )
           await expect(copilot.clearChatButton).not.toBeVisible()
+          await expect(page.getByTestId('zookeeper-app-button')).toHaveCount(2)
+
+          await page.getByTestId('zookeeper-app-button').nth(1).click()
+          await expect(
+            page.getByTestId('ml-request-chat-bubble')
+          ).toContainText('This is a test prompt')
         })
       }
     )

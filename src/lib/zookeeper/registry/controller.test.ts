@@ -198,6 +198,7 @@ function createHarness({
   apiToken = 'initial-token',
   initialProjectId = projectId,
   storeGet = Promise.resolve(undefined),
+  storeIds = Promise.resolve<string[]>([]),
   cloudProjectId,
 }: {
   actorState?: TestState
@@ -205,6 +206,7 @@ function createHarness({
   apiToken?: string
   initialProjectId?: string | undefined
   storeGet?: Promise<string | undefined>
+  storeIds?: Promise<string[]>
   cloudProjectId?: string
 } = {}) {
   const actor = new TestActor()
@@ -215,6 +217,7 @@ function createHarness({
   const conversationStore: ZookeeperConversationStore = {
     deleteProjectConversationId: vi.fn().mockResolvedValue(undefined),
     getProjectConversationId: vi.fn().mockReturnValue(storeGet),
+    getProjectConversationIds: vi.fn().mockReturnValue(storeIds),
     saveProjectConversationId: vi.fn().mockResolvedValue(undefined),
   }
   const project: Project = createProjectForTest(projectPath, {
@@ -1079,6 +1082,58 @@ describe('Zookeeper session controller', () => {
         type: ZookeeperManagerTransitions.CacheSetupAndConnect,
       }),
     ])
+  })
+
+  it('starts a new chat while keeping older conversations available', async () => {
+    const olderId = '22222222-2222-4222-8222-222222222222'
+    const { actor, controller, conversationStore } = createHarness({
+      storeGet: Promise.resolve(olderId),
+      storeIds: Promise.resolve([olderId]),
+    })
+    await flushPromises()
+
+    await controller.startConversation()
+    actor.emit('await')
+    await flushPromises()
+
+    expect(controller.conversationIds.value).toEqual([olderId])
+    expect(conversationStore.deleteProjectConversationId).not.toHaveBeenCalled()
+    expect(
+      sentEvents(actor, ZookeeperManagerTransitions.CacheSetupAndConnect)
+    ).toContainEqual(expect.objectContaining({ conversationId: undefined }))
+
+    await controller.openConversation(olderId)
+    actor.emit('await')
+    await flushPromises()
+    expect(
+      sentEvents(actor, ZookeeperManagerTransitions.CacheSetupAndConnect)
+    ).toContainEqual(expect.objectContaining({ conversationId: olderId }))
+  })
+
+  it('keeps the last message status for a conversation after switching away', async () => {
+    const olderId = '22222222-2222-4222-8222-222222222222'
+    const { actor, controller } = createHarness({
+      storeGet: Promise.resolve(olderId),
+      storeIds: Promise.resolve([olderId]),
+    })
+    await flushPromises()
+    actor.emit('ready', {
+      conversationId: olderId,
+      conversation: {
+        exchanges: [
+          {
+            responses: [{ end_of_stream: { whole_response: 'Done.' } }],
+            deltasAggregated: '',
+          },
+        ],
+      },
+    })
+
+    await controller.startConversation()
+    actor.emit('await')
+    await flushPromises()
+
+    expect(controller.conversationStatuses.value.get(olderId)).toBe('complete')
   })
 
   it('does not let an old-conversation snapshot cancel a clear', async () => {

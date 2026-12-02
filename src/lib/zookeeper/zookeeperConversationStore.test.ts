@@ -263,6 +263,18 @@ describe('project-backed Zookeeper conversations', () => {
     expect(fsMocks.writeFile).not.toHaveBeenCalled()
   })
 
+  it('lists older conversations in saved order after a new one starts', async () => {
+    await store().saveProjectConversationId({ projectId, conversationId })
+    await store().saveProjectConversationId({
+      projectId,
+      conversationId: replacementId,
+    })
+
+    await expect(store().getProjectConversationIds(projectId)).resolves.toEqual(
+      [conversationId, replacementId]
+    )
+  })
+
   it('serializes saves and clear so a pending save cannot restore cleared history', async () => {
     const write = deferred<undefined>()
     fsMocks.writeFile.mockImplementationOnce(

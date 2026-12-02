@@ -48,6 +48,11 @@ const basicSplitLayout: Layout = {
 }
 
 describe('Layout utils', () => {
+  it('starts the modeling view with the tool strip collapsed on desktop browsers', () => {
+    expect(defaultLayoutConfig).toHaveProperty('children[1].activeIndices', [])
+    expect(defaultLayoutConfig).toHaveProperty('children[1].sizes', [])
+  })
+
   describe('tab open behavior', () => {
     const panes: PaneLayout = {
       id: 'tabs',
