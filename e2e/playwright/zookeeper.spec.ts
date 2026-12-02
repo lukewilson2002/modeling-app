@@ -13,6 +13,69 @@ test.describe(
   'Zookeeper tests',
   { tag: [...ZOOKEEPER_TEST_TAGS, '@localRenderer'] },
   () => {
+    test(
+      'Hovering projects floats the list while the conversation resizes the scene',
+      { tag: ['@web', '@browsers'] },
+      async ({ page, homePage, scene, toolbar, copilot }) => {
+        await page.setBodyDimensions({ width: 1500, height: 1000 })
+        await homePage.goToModelingScene()
+        await scene.settled()
+        await toolbar.closePane(DefaultLayoutPaneID.Code)
+        const rail = page.getByRole('complementary', {
+          name: 'Zookeeper conversations',
+        })
+        const sceneElement = page.getByTestId('stream')
+        await sceneElement.hover({ position: { x: 600, y: 300 } })
+        const compactBounds = await rail.boundingBox()
+        const fullScene = await sceneElement.boundingBox()
+        if (!compactBounds || !fullScene)
+          throw new Error('Missing project rail or scene')
+
+        await rail.hover()
+        await expect
+          .poll(async () => (await rail.boundingBox())?.width ?? 0)
+          .toBeGreaterThan(compactBounds.width)
+        await expect
+          .poll(async () => (await sceneElement.boundingBox())?.width)
+          .toBe(fullScene.width)
+
+        await toolbar.openPane(DefaultLayoutPaneID.Zookeeper)
+        await expect(copilot.conversationInput).toBeVisible()
+        const workspace = page.getByRole('main', {
+          name: 'Conversation workspace',
+        })
+        await workspace.hover({ position: { x: 400, y: 100 } })
+        await expect
+          .poll(async () => (await rail.boundingBox())?.width)
+          .toBe(compactBounds.width)
+        await expect
+          .poll(
+            async () =>
+              (await sceneElement.boundingBox())?.width ?? fullScene.width
+          )
+          .toBeLessThan(fullScene.width)
+        const chatBounds = await workspace.boundingBox()
+        const reducedScene = await sceneElement.boundingBox()
+        if (!chatBounds || !reducedScene)
+          throw new Error('Missing conversation or scene')
+        expect(reducedScene.x).toBeGreaterThanOrEqual(
+          chatBounds.x + chatBounds.width - 1
+        )
+
+        await rail.hover()
+        await expect
+          .poll(async () => (await sceneElement.boundingBox())?.width)
+          .toBe(reducedScene.width)
+        await expect
+          .poll(async () => (await workspace.boundingBox())?.x)
+          .toBe(chatBounds.x)
+        await toolbar.closePane(DefaultLayoutPaneID.Zookeeper)
+        await expect
+          .poll(async () => (await sceneElement.boundingBox())?.width)
+          .toBe(fullScene.width)
+      }
+    )
+
     test('Happy path: new project, easy prompt, good result', async ({
       page,
       editor,
@@ -207,6 +270,9 @@ test.describe(
           const previousConversation = page
             .getByTestId('zookeeper-conversation-row')
             .filter({ hasText: 'This is a test prompt' })
+          await page
+            .getByRole('complementary', { name: 'Zookeeper conversations' })
+            .hover()
           await expect(previousConversation).toBeVisible()
 
           await previousConversation.click()
@@ -219,7 +285,8 @@ test.describe(
           await page.getByRole('link', { name: 'Project Home' }).click()
           await expect(page.getByTestId('home-section')).toBeVisible()
           await expect(
-            page.getByRole('list', { name: 'Recent conversation summaries' })
+            page
+              .getByRole('list', { name: 'Recent conversation summaries' })
               .filter({ hasText: 'This is a test prompt' })
               .first()
           ).toBeVisible()
