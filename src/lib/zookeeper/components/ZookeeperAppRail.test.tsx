@@ -263,6 +263,7 @@ describe('Zookeeper project conversation rail', () => {
     const { controller } = renderRail({
       question: 'Should this be 9 mm or 10 mm?',
     })
+    const sendAnswer = vi.spyOn(controller, 'sendOrQueue')
     fireEvent.mouseEnter(
       screen.getByRole('button', { name: /Bracket: Conversation 1/ })
     )
@@ -276,11 +277,12 @@ describe('Zookeeper project conversation rail', () => {
       }
     )
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-    expect(controller.sendOrQueue).toHaveBeenCalledWith('10 mm', undefined, [])
+    expect(sendAnswer).toHaveBeenCalledWith('10 mm', undefined, [])
   })
 
   it('navigates to an unopened project and selects its saved conversation', async () => {
     const { controller, session, sessions } = renderRail()
+    const sendAnswer = vi.spyOn(controller, 'sendOrQueue')
     fireEvent.click(
       await screen.findByRole('button', { name: /Gear: Add teeth/ })
     )
@@ -295,6 +297,7 @@ describe('Zookeeper project conversation rail', () => {
       ['gear-one'],
       'other'
     )
+    const openSavedConversation = vi.spyOn(gearController, 'openConversation')
     act(() => {
       sessions.value = [
         ...sessions.value,
@@ -308,9 +311,9 @@ describe('Zookeeper project conversation rail', () => {
       session.value = gearController
     })
     await waitFor(() =>
-      expect(gearController.openConversation).toHaveBeenCalledWith('gear-one')
+      expect(openSavedConversation).toHaveBeenCalledWith('gear-one')
     )
-    expect(controller.sendOrQueue).not.toHaveBeenCalled()
+    expect(sendAnswer).not.toHaveBeenCalled()
   })
 
   it('keeps the project list visible when a conversation is selected', async () => {
@@ -333,6 +336,9 @@ describe('Zookeeper project conversation rail', () => {
     expect(
       screen.getByRole('group', { name: 'Gear conversations' })
     ).toBeVisible()
+    fireEvent.mouseEnter(
+      screen.getByRole('complementary', { name: 'Zookeeper conversations' })
+    )
     fireEvent.click(
       screen.getByRole('button', { name: /Bracket: Conversation 1/ })
     )

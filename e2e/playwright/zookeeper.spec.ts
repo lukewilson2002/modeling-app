@@ -198,6 +198,7 @@ test.describe(
         await toolbar.openPane(DefaultLayoutPaneID.Zookeeper)
         await copilot.setMode('fast')
         await copilot.conversationInput.fill(prompt)
+        await expect(copilot.submitButton).toBeEnabled()
         expect(zookeeperConnectionCount).toBe(1)
         holdResponses = true
         await copilot.submitButton.click()
@@ -273,6 +274,7 @@ test.describe(
           await copilot.conversationInput.fill(
             `This is a test prompt [${ZK_MOCK_REPLY_MARKER}]`
           )
+          await expect(copilot.submitButton).toBeEnabled()
           holdResponses = true
           await copilot.submitButton.click()
           await expect(copilot.placeHolderResponse).toBeVisible()
