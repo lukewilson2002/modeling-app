@@ -173,4 +173,44 @@ describe('Zookeeper conversation rail', () => {
     expect(sendGearAnswer).toHaveBeenCalledWith('10 mm', undefined, [])
     expect(sendOrQueue).not.toHaveBeenCalled()
   })
+
+  it('waits for project navigation before showing that project conversation', async () => {
+    navigate.mockClear()
+    const { controller, session, sessions } = renderRail({
+      ids: ['bracket-chat'],
+      currentId: 'bracket-chat',
+    })
+    const gearController = {
+      ...controller,
+      projectPath: '/projects/gear',
+      conversationIds: signal(['gear-chat']),
+      currentConversationId: signal('gear-chat'),
+    } as unknown as ZookeeperSessionController
+    act(() => {
+      sessions.value = [
+        sessions.value[0],
+        {
+          controller: gearController,
+          defaultFile: '/projects/gear/main.kcl',
+          projectName: 'Gear',
+          projectPath: '/projects/gear',
+        },
+      ]
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Gear conversation: complete/ })
+    )
+    await act(async () => {
+      await import('@src/lib/zookeeper/components/ZookeeperConversationPaneWrapper')
+    })
+
+    expect(navigate).toHaveBeenCalledWith('/file/%2Fprojects%2Fgear%2Fmain.kcl')
+    expect(screen.queryByText('Conversation for Gear')).not.toBeInTheDocument()
+
+    act(() => {
+      session.value = gearController
+    })
+    expect(await screen.findByText('Conversation for Gear')).toBeVisible()
+  })
 })
