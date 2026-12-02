@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals-core'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import type { ZookeeperSessionController } from '@src/lib/zookeeper/registry/controller'
@@ -60,7 +60,7 @@ function renderRail({
       <ZookeeperAppRail session={session} sessions={sessions} open={open} />
     </MemoryRouter>
   )
-  return { controller, open, sendOrQueue, openConversation }
+  return { controller, session, sessions, open, sendOrQueue, openConversation }
 }
 
 describe('Zookeeper conversation rail', () => {
@@ -129,6 +129,48 @@ describe('Zookeeper conversation rail', () => {
 
     expect(openConversation).toHaveBeenCalledWith('one')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(sendOrQueue).not.toHaveBeenCalled()
+  })
+
+  it('routes a question answer to its project after choosing another project', () => {
+    navigate.mockClear()
+    const { controller, sessions, sendOrQueue } = renderRail({
+      ids: ['bracket-chat'],
+      currentId: 'bracket-chat',
+    })
+    const sendGearAnswer = vi.fn()
+    const gearController = {
+      ...controller,
+      projectPath: '/projects/gear',
+      conversationIds: signal(['gear-chat']),
+      currentConversationId: signal('gear-chat'),
+      currentStatus: signal('question'),
+      currentQuestion: signal('Should the gear be 10 mm?'),
+      sendOrQueue: sendGearAnswer,
+    } as unknown as ZookeeperSessionController
+    act(() => {
+      sessions.value = [
+        sessions.value[0],
+        {
+          controller: gearController,
+          defaultFile: '/projects/gear/main.kcl',
+          projectName: 'Gear',
+          projectPath: '/projects/gear',
+        },
+      ]
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Gear conversation: question/ })
+    )
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Reply to Zookeeper' }),
+      { target: { value: '10 mm' } }
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+    expect(navigate).toHaveBeenCalledWith('/file/%2Fprojects%2Fgear%2Fmain.kcl')
+    expect(sendGearAnswer).toHaveBeenCalledWith('10 mm', undefined, [])
     expect(sendOrQueue).not.toHaveBeenCalled()
   })
 })
