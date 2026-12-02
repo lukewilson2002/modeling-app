@@ -21,6 +21,7 @@ import {
   autoUpdateReadySignal,
 } from '@src/lib/autoUpdate'
 import { BillingTransition } from '@src/lib/billing'
+import { AppShellWorkspace } from '@src/lib/appShell/AppShellWorkspace'
 import { useApp, useSingletons } from '@src/lib/boot'
 import { WASM_INIT_FAILED_TOAST_ID } from '@src/lib/constants'
 import { isDesktop } from '@src/lib/isDesktop'
@@ -173,7 +174,7 @@ export function OpenedProject() {
   )
   return (
     <div className="h-screen flex flex-col overflow-hidden select-none">
-      <div className="relative flex flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col">
         <div className="relative flex items-center flex-col">
           <AppHeader
             project={project?.projectIORefSignal.value}
@@ -184,18 +185,20 @@ export function OpenedProject() {
           />
         </div>
         <ModalContainer enterTimeout={0} exitTimeout={0} />
-        <section className="pointer-events-auto flex-1">
-          <LayoutRootNode
-            layout={layout.signal.value || defaultLayout}
-            getLayout={layout.get}
-            setLayout={layout.set}
-            areaLibrary={defaultAreaLibrary}
-            actionLibrary={defaultActionLibrary}
-            paneOpenBehavior={settingsValues.layout.paneOpenBehavior.current}
-            showDebugPanel={settingsValues.debug.showPanel.current}
-            notifications={notifications}
-            artifactGraph={kclManager.artifactGraph}
-          />
+        <section className="pointer-events-auto relative flex min-h-0 flex-1">
+          <AppShellWorkspace>
+            <LayoutRootNode
+              layout={layout.signal.value || defaultLayout}
+              getLayout={layout.get}
+              setLayout={layout.set}
+              areaLibrary={defaultAreaLibrary}
+              actionLibrary={defaultActionLibrary}
+              paneOpenBehavior={settingsValues.layout.paneOpenBehavior.current}
+              showDebugPanel={settingsValues.debug.showPanel.current}
+              notifications={notifications}
+              artifactGraph={kclManager.artifactGraph}
+            />
+          </AppShellWorkspace>
         </section>
         <StatusBar
           activeFileRoutePath={activeFileRoutePath}

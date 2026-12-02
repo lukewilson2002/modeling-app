@@ -212,7 +212,8 @@ class SessionController implements ZookeeperSessionController {
   private stopFileWriteProgressEffect: (() => void) | undefined
   private finishRebindWait: (() => void) | undefined
   private rebindInFlight: Promise<void> | undefined
-  private readonly fileWriteToastId = `zookeeper-file-write:${crypto.randomUUID()}`
+  private readonly fileWriteToastId =
+    `zookeeper-file-write:${crypto.randomUUID()}`
   private wasPromptRunning = false
 
   private cloudRefreshQueue: Promise<void> = Promise.resolve()
@@ -995,13 +996,16 @@ class SessionController implements ZookeeperSessionController {
       projectId === uuidNIL ||
       !conversationId ||
       !conversation
-    ) return
+    )
+      return
     const summary = getConversationPromptSummary(conversation)?.slice(0, 140)
     if (
       !summary ||
-      this.conversationSummariesSignal.peek().get(conversationId) === summary &&
-        this.savingSummaries.get(conversationId) === summary
-    ) return
+      (this.conversationSummariesSignal.peek().get(conversationId) ===
+        summary &&
+        this.savingSummaries.get(conversationId) === summary)
+    )
+      return
     if (this.savingSummaries.get(conversationId) === summary) return
     this.savingSummaries.set(conversationId, summary)
     const operation = this.deps.conversationStore

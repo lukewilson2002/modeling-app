@@ -170,9 +170,9 @@ function useProjectLibraryDrag({
     (project: HomeProjectEntry | undefined, library: ProjectLibrary) =>
       Boolean(
         project &&
-        projectActions
-          .getDuplicateToLibraryTargets(project)
-          .some((target) => target.library.id === library.id)
+          projectActions
+            .getDuplicateToLibraryTargets(project)
+            .some((target) => target.library.id === library.id)
       ),
     [projectActions]
   )

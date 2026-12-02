@@ -185,7 +185,8 @@ export const makeProjectZookeeperConversationStore = (
           summary
         )
         if (isErr(next)) return Promise.reject(next)
-        if (next !== contents) await fileOperations.writeFile(projectTomlPath, next)
+        if (next !== contents)
+          await fileOperations.writeFile(projectTomlPath, next)
       })
     },
     deleteProjectConversationId(projectId) {

@@ -165,21 +165,22 @@ function useProjectConversationSummaries(
       fileOperations,
       projectPath,
       getEnvironmentNameFromEnv(env()) ?? ''
-    ).then((overview) => {
-      if (!active) return
-      setSummaries(
-        overview.conversationIds
-          .toReversed()
-          .flatMap((id) => {
+    )
+      .then((overview) => {
+        if (!active) return
+        setSummaries(
+          overview.conversationIds.toReversed().flatMap((id) => {
             const summary = overview.summaries.get(id)
             return summary ? [summary] : []
           })
-          .slice(0, 3)
-      )
-    }).catch(() => {
-      if (active) setSummaries([])
-    })
-    return () => { active = false }
+        )
+      })
+      .catch(() => {
+        if (active) setSummaries([])
+      })
+    return () => {
+      active = false
+    }
   }, [fileOperations, projectPath])
   return summaries
 }
@@ -250,6 +251,10 @@ function AppProjectCard({
     project.localProjectPath ?? project.projectPath,
     fileOperations
   )
+  const [showAllConversations, setShowAllConversations] = useState(false)
+  const visibleConversationSummaries = showAllConversations
+    ? conversationSummaries
+    : conversationSummaries.slice(0, 15)
   /** "Optimistic" in that it updates before any remote/cloud sync completes, and may be rolled back on failure to sync. */
   const [optimisticProjectName, setOptimisticProjectName] = useState<{
     projectId: string
@@ -467,8 +472,12 @@ function AppProjectCard({
           aria-label="Recent conversation summaries"
           className="list-disc space-y-1 px-5 pb-1 text-xs text-chalkboard-80 dark:text-chalkboard-20"
         >
-          {conversationSummaries.map((summary, index) => (
-            <li key={`${index}:${summary}`} className="truncate" title={summary}>
+          {visibleConversationSummaries.map((summary, index) => (
+            <li
+              key={`${index}:${summary}`}
+              className="truncate"
+              title={summary}
+            >
               {summary}
             </li>
           ))}
@@ -729,20 +738,32 @@ function AppProjectCard({
         })
       }}
       renderOpenLink={({ href: _href, children, ...linkProps }) => (
-        <Link
-          {...linkProps}
-          to={openHref}
-          aria-disabled={!canOpen || isBusy}
-          title={
-            projectShellEnabled &&
-            canOpen &&
-            (project.localProjectPath || project.remoteProjectId)
-              ? 'Shift-click to open in the new project shell'
-              : undefined
-          }
-        >
-          {children}
-        </Link>
+        <>
+          <Link
+            {...linkProps}
+            to={openHref}
+            aria-disabled={!canOpen || isBusy}
+            title={
+              projectShellEnabled &&
+              canOpen &&
+              (project.localProjectPath || project.remoteProjectId)
+                ? 'Shift-click to open in the new project shell'
+                : undefined
+            }
+          >
+            {children}
+          </Link>
+          {showDetails && !isEditing && conversationSummaries.length > 15 && (
+            <button
+              type="button"
+              aria-label={`${showAllConversations ? 'Show fewer' : 'Show more'} conversations for ${projectName}`}
+              onClick={() => setShowAllConversations(!showAllConversations)}
+              className="self-start px-2 pb-2 text-xs text-primary hover:underline"
+            >
+              {showAllConversations ? 'Show fewer' : 'Show more'}
+            </button>
+          )}
+        </>
       )}
     />
   )

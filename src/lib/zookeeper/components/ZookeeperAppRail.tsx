@@ -6,19 +6,30 @@ import { useApp } from '@src/lib/boot'
 import { getHomeProjectDisplayName } from '@src/lib/homeProjects'
 import { getFileRoute, PATHS } from '@src/lib/paths'
 import type { ConversationStatus } from '@src/lib/zookeeper/conversationStatus'
-import { ProjectConversationList, type ProjectConversationRow } from '@src/lib/zookeeper/components/ProjectConversationList'
-import { readProjectConversationOverview, type ProjectConversationOverview } from '@src/lib/zookeeper/projectConversationOverview'
+import {
+  ProjectConversationList,
+  type ProjectConversationRow,
+} from '@src/lib/zookeeper/components/ProjectConversationList'
+import {
+  readProjectConversationOverview,
+  type ProjectConversationOverview,
+} from '@src/lib/zookeeper/projectConversationOverview'
 import type { ZookeeperSessionController } from '@src/lib/zookeeper/registry/controller'
 import type { ZookeeperSessionEntry } from '@src/lib/zookeeper/registry/runtime'
-import { homeProjectActionsService, homeProjectEntriesFacet, type HomeProjectEntry } from '@src/registry/contracts/homeProjects'
+import {
+  homeProjectActionsService,
+  homeProjectEntriesFacet,
+  type HomeProjectEntry,
+} from '@src/registry/contracts/homeProjects'
 import type { FileOperationsRegistryService } from '@src/registry/contracts/fileOperations'
 import { routerService } from '@src/registry/contracts/router'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 const ZookeeperConversationPanel = lazy(async () => {
-  const { ZookeeperConversationPanel } =
-    await import('@src/lib/zookeeper/components/ZookeeperConversationPaneWrapper')
+  const { ZookeeperConversationPanel } = await import(
+    '@src/lib/zookeeper/components/ZookeeperConversationPaneWrapper'
+  )
   return { default: ZookeeperConversationPanel }
 })
 
@@ -63,8 +74,8 @@ function conversationsFor(
       ? controller?.conversationQuestions.value.get(conversationId)
       : undefined
     const summary = conversationId
-      ? controller?.conversationSummaries.value.get(conversationId) ??
-        saved?.summaries.get(conversationId)
+      ? (controller?.conversationSummaries.value.get(conversationId) ??
+        saved?.summaries.get(conversationId))
       : undefined
     return {
       key: conversationKey(projectPath, conversationId),
@@ -209,11 +220,17 @@ function useProjectOverviews(
     ).then((results) => {
       if (active) {
         setOverviews(
-          new Map(results.filter((result): result is NonNullable<typeof result> => !!result))
+          new Map(
+            results.filter(
+              (result): result is NonNullable<typeof result> => !!result
+            )
+          )
         )
       }
     })
-    return () => { active = false }
+    return () => {
+      active = false
+    }
   }, [fileOperations, paths])
   return overviews
 }
@@ -224,11 +241,12 @@ function useProjectThumbnails(
 ) {
   const [urls, setUrls] = useState<ReadonlyMap<string, string>>(new Map())
   const paths = useMemo(
-    () => projects.flatMap((project) =>
-      project.thumbnail?.type === 'local'
-        ? [[project.id, project.thumbnail.path] as const]
-        : []
-    ),
+    () =>
+      projects.flatMap((project) =>
+        project.thumbnail?.type === 'local'
+          ? [[project.id, project.thumbnail.path] as const]
+          : []
+      ),
     [projects]
   )
   useEffect(() => {
@@ -238,7 +256,9 @@ function useProjectThumbnails(
       paths.map(async ([id, path]) => {
         try {
           const bytes = await fileOperations.readFile(path)
-          const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'image/png' }))
+          const url = URL.createObjectURL(
+            new Blob([new Uint8Array(bytes)], { type: 'image/png' })
+          )
           created.push(url)
           return [id, url] as const
         } catch {
@@ -247,7 +267,13 @@ function useProjectThumbnails(
       })
     ).then((results) => {
       if (active) {
-        setUrls(new Map(results.filter((result): result is NonNullable<typeof result> => !!result)))
+        setUrls(
+          new Map(
+            results.filter(
+              (result): result is NonNullable<typeof result> => !!result
+            )
+          )
+        )
       }
     })
     return () => {
@@ -278,11 +304,15 @@ export function ZookeeperAppRail({
   const thumbnailUrls = useProjectThumbnails(projects, app.fileOperations)
   const [questionKey, setQuestionKey] = useState<string>()
   const [pinnedQuestionKey, setPinnedQuestionKey] = useState<string>()
-  const pendingSelection = useRef<{
-    projectPath: string
-    conversationId?: string
-    startNew?: boolean
-  } | undefined>(undefined)
+  const [expanded, setExpanded] = useState(false)
+  const pendingSelection = useRef<
+    | {
+        projectPath: string
+        conversationId?: string
+        startNew?: boolean
+      }
+    | undefined
+  >(undefined)
   const previousActive = useRef<{
     projectPath?: string
     conversationId?: string
@@ -326,8 +356,7 @@ export function ZookeeperAppRail({
     conversations.find((item) => item.key === selectedKey.value) ??
     conversations.find(
       (item) =>
-        item.projectPath === activePath &&
-        item.conversationId === activeId
+        item.projectPath === activePath && item.conversationId === activeId
     )
   const question = conversations.find(
     (item) => item.key === questionKey && item.question
@@ -352,7 +381,12 @@ export function ZookeeperAppRail({
   useEffect(() => {
     const pending = pendingSelection.current
     const controller = activeController
-    if (!pending || !controller || pending.projectPath !== controller.projectPath) return
+    if (
+      !pending ||
+      !controller ||
+      pending.projectPath !== controller.projectPath
+    )
+      return
     pendingSelection.current = undefined
     if (pending.startNew) {
       void controller.startConversation()
@@ -369,6 +403,7 @@ export function ZookeeperAppRail({
   }
 
   const activate = (item: RailConversation) => {
+    setExpanded(false)
     selectedKey.value = item.key
     const sameProject = item.projectPath === activePath
     if (!sameProject) {
@@ -376,10 +411,16 @@ export function ZookeeperAppRail({
         projectPath: item.projectPath,
         conversationId: item.conversationId,
       }
-      void projectActions.open(item.project)
-        .then((result) => result?.defaultFile && navigate(getFileRoute(result.defaultFile)))
-    } else if (item.conversationId &&
-      item.entry?.controller.currentConversationId.value !== item.conversationId) {
+      void projectActions
+        .open(item.project)
+        .then(
+          (result) =>
+            result?.defaultFile && navigate(getFileRoute(result.defaultFile))
+        )
+    } else if (
+      item.conversationId &&
+      item.entry?.controller.currentConversationId.value !== item.conversationId
+    ) {
       void item.entry?.controller.openConversation(item.conversationId)
     }
     if (
@@ -407,6 +448,7 @@ export function ZookeeperAppRail({
     const project = projects.find((entry) => entry.id === projectKey)
     const projectPath = project && projectPathFor(project)
     if (!project || !projectPath) return
+    setExpanded(false)
     selectedKey.value = conversationKey(projectPath)
     open.value = true
     if (projectPath === activePath) {
@@ -414,70 +456,103 @@ export function ZookeeperAppRail({
       return
     }
     pendingSelection.current = { projectPath, startNew: true }
-    void projectActions.open(project)
-      .then((result) => result?.defaultFile && navigate(getFileRoute(result.defaultFile)))
+    void projectActions
+      .open(project)
+      .then(
+        (result) =>
+          result?.defaultFile && navigate(getFileRoute(result.defaultFile))
+      )
   }
 
   return (
-    <aside
-      aria-label="Zookeeper conversations"
-      className="relative z-20 h-full w-[23rem] shrink-0 border-r b-4 bg-1 shadow-[8px_0_24px_rgba(0,0,0,0.16)]"
-      onMouseLeave={() => {
-        if (!pinnedQuestionKey) setQuestionKey(undefined)
-      }}
-    >
-      <div className="flex h-full min-w-0 flex-col">
-        <div className="flex h-11 shrink-0 items-center justify-between border-b b-4 px-3">
-          <h2 className="text-sm font-semibold">Projects and conversations</h2>
-          <Link
-            to={PATHS.HOME}
-            aria-label="Project Home"
-            className="rounded p-1 text-2 hover:bg-3"
-            onClick={() => {
-              open.value = false
+    <div className="relative w-[8.5rem] shrink-0">
+      <aside
+        aria-label="Zookeeper conversations"
+        className={`absolute inset-y-0 left-0 z-30 border-r b-4 bg-1 ${expanded ? 'w-[23rem] shadow-[8px_0_24px_rgba(0,0,0,0.16)]' : 'w-[8.5rem]'}`}
+        onMouseEnter={() => setExpanded(true)}
+        onMouseLeave={() => {
+          setExpanded(false)
+          if (!pinnedQuestionKey) setQuestionKey(undefined)
+        }}
+        onFocusCapture={() => setExpanded(true)}
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget))
+            setExpanded(false)
+        }}
+      >
+        <div className="flex h-full min-w-0 flex-col overflow-hidden">
+          <div className="flex h-11 shrink-0 items-center justify-between border-b b-4 px-3">
+            <h2
+              aria-label={expanded ? 'Zookeeper' : undefined}
+              className="flex flex-1 text-sm font-semibold"
+            >
+              <Link
+                to={PATHS.HOME}
+                aria-label="Project Home"
+                className={`flex flex-1 items-center gap-2 rounded p-1 hover:bg-3 ${expanded ? '' : 'justify-center'}`}
+                title="Zookeeper"
+                onClick={() => {
+                  open.value = false
+                  setQuestionKey(undefined)
+                  setPinnedQuestionKey(undefined)
+                }}
+              >
+                <CustomIcon name="elephant" className="h-6 w-6 shrink-0" />
+                {expanded && <span>Zookeeper</span>}
+              </Link>
+            </h2>
+          </div>
+          <ProjectConversationList
+            rows={rows}
+            compact={!expanded}
+            onOpenProject={(projectKey) => {
+              const projectConversations = conversations.filter(
+                (item) => item.project.id === projectKey
+              )
+              const recent = projectConversations[0]
+              if (recent) activate(recent)
+              else startNew(projectKey)
+            }}
+            selectedKey={open.value ? selected?.key : undefined}
+            onSelect={(key) => {
+              const item = conversations.find(
+                (conversation) => conversation.key === key
+              )
+              if (item) activate(item)
+            }}
+            onQuestionEnter={(key) => {
+              const item = conversations.find(
+                (conversation) => conversation.key === key
+              )
+              if (
+                item?.question &&
+                item.projectPath === activePath &&
+                item.conversationId ===
+                  item.entry?.controller.currentConversationId.value &&
+                !pinnedQuestionKey
+              ) {
+                setQuestionKey(key)
+              }
+            }}
+            onNewConversation={startNew}
+          />
+        </div>
+        {question && (
+          <QuestionPreview
+            item={question}
+            top={80}
+            onOpen={() => setQuestionKey(question.key)}
+            onClose={() => {
+              if (!pinnedQuestionKey) setQuestionKey(undefined)
+            }}
+            onDismiss={() => {
               setQuestionKey(undefined)
               setPinnedQuestionKey(undefined)
             }}
-          >
-            <CustomIcon name="folder" className="h-5 w-5" />
-          </Link>
-        </div>
-        <ProjectConversationList
-          rows={rows}
-          selectedKey={open.value ? selected?.key : undefined}
-          onSelect={(key) => {
-            const item = conversations.find((conversation) => conversation.key === key)
-            if (item) activate(item)
-          }}
-          onQuestionEnter={(key) => {
-            const item = conversations.find((conversation) => conversation.key === key)
-            if (
-              item?.question &&
-              item.projectPath === activePath &&
-              item.conversationId === item.entry?.controller.currentConversationId.value &&
-              !pinnedQuestionKey
-            ) {
-              setQuestionKey(key)
-            }
-          }}
-          onNewConversation={startNew}
-        />
-      </div>
-      {question && (
-        <QuestionPreview
-          item={question}
-          top={80}
-          onOpen={() => setQuestionKey(question.key)}
-          onClose={() => {
-            if (!pinnedQuestionKey) setQuestionKey(undefined)
-          }}
-          onDismiss={() => {
-            setQuestionKey(undefined)
-            setPinnedQuestionKey(undefined)
-          }}
-        />
-      )}
-    </aside>
+          />
+        )}
+      </aside>
+    </div>
   )
 }
 
@@ -494,23 +569,28 @@ export function ZookeeperWorkspace({
 }) {
   useSignals()
   const active = session.value
-  const entry = sessions.value.find((item) => item.projectPath === active?.projectPath)
+  const entry = sessions.value.find(
+    (item) => item.projectPath === active?.projectPath
+  )
   const currentId = active?.currentConversationId.value
   if (
     !open.value ||
     !entry ||
-    (selectedKey.value && selectedKey.value !== conversationKey(entry.projectPath, currentId))
+    (selectedKey.value &&
+      selectedKey.value !== conversationKey(entry.projectPath, currentId))
   ) {
     return null
   }
   return (
-    <div className="flex h-full w-[min(32rem,calc(100vw-23rem))] min-w-0 flex-col overflow-hidden border-r b-4 bg-1 shadow-[8px_0_24px_rgba(0,0,0,0.16)]">
+    <div className="flex h-full w-[min(32rem,calc(100vw-24.5rem))] min-w-0 flex-col overflow-hidden border-r b-4 bg-1">
       <Suspense fallback={<p className="p-4">Loading Zookeeper...</p>}>
         <ZookeeperConversationPanel
           controller={entry.controller}
           id="zookeeper-app"
           title={entry.projectName}
-          onClose={() => { open.value = false }}
+          onClose={() => {
+            open.value = false
+          }}
           selectionRanges={null}
         />
       </Suspense>
