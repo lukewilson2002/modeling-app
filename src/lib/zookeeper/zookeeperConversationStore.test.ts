@@ -120,6 +120,37 @@ describe('project-backed Zookeeper conversations', () => {
     expect(fsMocks.readFile.mock.calls).toEqual([[projectTomlPath]])
   })
 
+  it('keeps summaries with their conversation IDs across a reload', async () => {
+    await store().saveProjectConversationId({ projectId, conversationId })
+    await store().saveProjectConversationSummary({
+      projectId,
+      conversationId,
+      summary: 'Make the bracket blue',
+    })
+    await store().saveProjectConversationId({
+      projectId,
+      conversationId: replacementId,
+    })
+    await store().saveProjectConversationSummary({
+      projectId,
+      conversationId: replacementId,
+      summary: 'Change the thickness to 9 mm',
+    })
+
+    const reopened = store()
+    await expect(reopened.getProjectConversationSummaries(projectId)).resolves.toEqual(
+      new Map([
+        [conversationId, 'Make the bracket blue'],
+        [replacementId, 'Change the thickness to 9 mm'],
+      ])
+    )
+
+    await reopened.deleteProjectConversationId(projectId)
+    await expect(reopened.getProjectConversationSummaries(projectId)).resolves.toEqual(
+      new Map()
+    )
+  })
+
   it('imports the legacy ID without changing mappings for this or unopened projects', async () => {
     const legacy = JSON.stringify({
       [projectId]: conversationId,
