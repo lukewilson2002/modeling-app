@@ -65,7 +65,7 @@ test.describe(
         const rail = page.getByRole('complementary', {
           name: 'Zookeeper conversations',
         })
-        const logo = rail.getByRole('img', { name: 'mlEphant' })
+        const logo = rail.getByLabelText('mlEphant')
         await expect(logo).toBeVisible()
         await expect
           .poll(() =>
