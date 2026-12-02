@@ -382,7 +382,7 @@ export function createZookeeperRuntime(
       kclManager,
       project: currentZdsProject,
       projectId,
-      projectName: projectRef.name,
+      projectName: projectRef.title?.trim() || projectRef.name,
       projectPath,
       writeLease,
     }
