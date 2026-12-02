@@ -157,6 +157,20 @@ async function startRuntime(
 }
 
 describe('Zookeeper runtime', () => {
+  it('uses the project title for conversation labels', async () => {
+    const { projectFixture, services } = createServices()
+    projectFixture.project.projectIORefSignal.value = {
+      ...projectFixture.project.projectIORefSignal.value,
+      name: 'cloud-folder-id',
+      title: 'Bracket',
+    }
+    const { runtime } = await startRuntime(services)
+
+    expect(runtime.sessions.value[0]?.projectName).toBe('Bracket')
+
+    await runtime.dispose()
+  })
+
   it('starts without waiting for the pane once auth is hydrated', async () => {
     const { services, token } = createServices({ apiToken: '' })
     const { createZookeeperSessionController, loadController } =
