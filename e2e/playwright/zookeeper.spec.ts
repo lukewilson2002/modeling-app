@@ -14,6 +14,47 @@ test.describe(
   { tag: [...ZOOKEEPER_TEST_TAGS, '@localRenderer'] },
   () => {
     test(
+      'App controls stay together at the top left on Home and in a project',
+      { tag: ['@web', '@browsers'] },
+      async ({ page, homePage, scene }) => {
+        await page.setBodyDimensions({ width: 1500, height: 1000 })
+        for (const inProject of [false, true]) {
+          if (inProject) {
+            await homePage.goToModelingScene()
+            await scene.settled()
+          }
+          const header = page.getByTestId('app-header')
+          const logo = header.getByTestId('app-logo')
+          const avatar = header.getByTestId('user-sidebar-toggle')
+          const settings = header.getByTestId('settings-link')
+          await expect(settings).toBeVisible()
+          const logoBox = await logo.boundingBox()
+          const avatarBox = await avatar.boundingBox()
+          const settingsBox = await settings.boundingBox()
+          if (!logoBox || !avatarBox || !settingsBox)
+            throw new Error('Missing app controls')
+          expect(avatarBox.x).toBeGreaterThanOrEqual(logoBox.x + logoBox.width)
+          expect(settingsBox.x).toBeGreaterThanOrEqual(
+            avatarBox.x + avatarBox.width
+          )
+          expect(settingsBox.x + settingsBox.width).toBeLessThan(400)
+          await expect(
+            page.locator('#statusbar').getByTestId('settings-link')
+          ).toHaveCount(0)
+          await avatar.click()
+          const menuBox = await page.getByTestId('user-dropdown').boundingBox()
+          expect(menuBox?.x).toBeGreaterThanOrEqual(0)
+          await page.keyboard.press('Escape')
+          await settings.click()
+          await expect(page).toHaveURL(
+            inProject ? /\/file\/.*\/settings\?tab=project/ : /\/home\/settings/
+          )
+          await page.getByTestId('settings-close-button').click()
+        }
+      }
+    )
+
+    test(
       'Hovering projects floats the list while the conversation resizes the scene',
       { tag: ['@web', '@browsers'] },
       async ({ page, homePage, scene, toolbar, copilot }) => {
