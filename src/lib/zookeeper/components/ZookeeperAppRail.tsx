@@ -4,6 +4,7 @@ import { CustomIcon } from '@src/components/CustomIcon'
 import env, { getEnvironmentNameFromEnv } from '@src/env'
 import { useApp } from '@src/lib/boot'
 import { getHomeProjectDisplayName } from '@src/lib/homeProjects'
+import { isDesktop } from '@src/lib/isDesktop'
 import { getFileRoute, PATHS } from '@src/lib/paths'
 import type { ConversationStatus } from '@src/lib/zookeeper/conversationStatus'
 import {
@@ -497,7 +498,19 @@ export function ZookeeperAppRail({
                   setPinnedQuestionKey(undefined)
                 }}
               >
-                <CustomIcon name="elephant" className="h-6 w-6 shrink-0" />
+                <video
+                  aria-label="mlEphant"
+                  className="h-8 w-8 shrink-0 object-contain"
+                  muted
+                  autoPlay
+                  loop
+                  playsInline
+                >
+                  <source
+                    src={`${isDesktop() ? '.' : ''}/zookeeper-idle-1.webm`}
+                    type="video/webm"
+                  />
+                </video>
                 {expanded && <span>Zookeeper</span>}
               </Link>
             </h2>
