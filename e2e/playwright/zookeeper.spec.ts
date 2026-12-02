@@ -99,11 +99,15 @@ test.describe(
         const reducedScene = await sceneElement.boundingBox()
         if (!chatBounds || !reducedScene)
           throw new Error('Missing conversation or scene')
-        expect(reducedScene.x).toBeGreaterThanOrEqual(
-          chatBounds.x + chatBounds.width - 1
+        expect(fullScene.width - reducedScene.width).toBeCloseTo(
+          chatBounds.width,
+          0
         )
 
         await rail.hover()
+        await expect(
+          rail.getByRole('heading', { name: 'Zookeeper' })
+        ).toBeVisible()
         await expect
           .poll(async () => (await sceneElement.boundingBox())?.width)
           .toBe(reducedScene.width)

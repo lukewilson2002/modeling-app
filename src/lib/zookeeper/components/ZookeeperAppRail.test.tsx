@@ -166,11 +166,16 @@ describe('Zookeeper project conversation rail', () => {
       name: 'Zookeeper conversations',
     })
     expect(within(rail).getByRole('img', { name: 'Bracket' })).toBeVisible()
+    expect(within(rail).getByLabelText('elephant')).toBeVisible()
+    expect(within(rail).queryByText('Zookeeper')).toBeNull()
     expect(
       screen.queryByRole('button', { name: /Bracket: Conversation 1/ })
     ).toBeNull()
 
     fireEvent.mouseEnter(rail)
+    expect(
+      within(rail).getByRole('heading', { name: 'Zookeeper' })
+    ).toBeVisible()
     fireEvent.click(
       screen.getByRole('button', { name: /Bracket: Conversation 1/ })
     )

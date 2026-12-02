@@ -16,9 +16,17 @@ it('groups three conversation summaries beside each project thumbnail and expand
           thumbnailUrl: 'https://example.com/bracket.png',
           conversations: [
             { key: 'bracket:four', label: 'Make it blue', status: 'complete' },
-            { key: 'bracket:three', label: 'Change to 9 mm', status: 'working' },
+            {
+              key: 'bracket:three',
+              label: 'Change to 9 mm',
+              status: 'working',
+            },
             { key: 'bracket:two', label: 'Add a fillet', status: 'question' },
-            { key: 'bracket:one', label: 'Start the bracket', status: 'complete' },
+            {
+              key: 'bracket:one',
+              label: 'Start the bracket',
+              status: 'complete',
+            },
           ],
         },
         {
@@ -37,13 +45,27 @@ it('groups three conversation summaries beside each project thumbnail and expand
     'src',
     'https://example.com/bracket.png'
   )
-  expect(within(bracket).getByRole('button', { name: /Make it blue/ })).toBeVisible()
-  expect(within(bracket).getByRole('button', { name: /Change to 9 mm/ })).toBeVisible()
-  expect(within(bracket).getByRole('button', { name: /Add a fillet/ })).toBeVisible()
-  expect(within(bracket).queryByRole('button', { name: /Start the bracket/ })).toBeNull()
-  expect(screen.getByRole('group', { name: 'Gear conversations' })).toBeVisible()
+  expect(
+    within(bracket).getByRole('button', { name: /Make it blue/ })
+  ).toBeVisible()
+  expect(
+    within(bracket).getByRole('button', { name: /Change to 9 mm/ })
+  ).toBeVisible()
+  expect(
+    within(bracket).getByRole('button', { name: /Add a fillet/ })
+  ).toBeVisible()
+  expect(
+    within(bracket).queryByRole('button', { name: /Start the bracket/ })
+  ).toBeNull()
+  expect(
+    screen.getByRole('group', { name: 'Gear conversations' })
+  ).toBeVisible()
 
-  fireEvent.click(within(bracket).getByRole('button', { name: 'Show more conversations' }))
-  fireEvent.click(within(bracket).getByRole('button', { name: /Start the bracket/ }))
+  fireEvent.click(
+    within(bracket).getByRole('button', { name: 'Show more conversations' })
+  )
+  fireEvent.click(
+    within(bracket).getByRole('button', { name: /Start the bracket/ })
+  )
   expect(select).toHaveBeenCalledWith('bracket:one')
 })

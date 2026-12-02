@@ -220,6 +220,29 @@ function submitRenameProject() {
 }
 
 describe('ProjectCard', () => {
+  test('shows more than fifteen saved summaries without opening the project', async () => {
+    const ids = Array.from(
+      { length: 16 },
+      (_, index) => `conversation-${index}`
+    )
+    vi.mocked(readProjectConversationOverview).mockResolvedValueOnce({
+      conversationIds: ids,
+      summaries: new Map(ids.map((id, index) => [id, `Task ${index}`])),
+    })
+    const { projectActions } = renderProjectCard({ density: 'compact' })
+    const summaries = await screen.findByRole('list', {
+      name: 'Recent conversation summaries',
+    })
+    expect(within(summaries).getAllByRole('listitem')).toHaveLength(15)
+    expect(within(summaries).queryByText('Task 0')).toBeNull()
+    fireEvent.click(
+      screen.getByRole('button', { name: /Show more conversations/ })
+    )
+    expect(within(summaries).getAllByRole('listitem')).toHaveLength(16)
+    expect(within(summaries).getByText('Task 0')).toBeVisible()
+    expect(projectActions.open).not.toHaveBeenCalled()
+  })
+
   test('shows recent saved conversation summaries below the project thumbnail', async () => {
     const olderId = '11111111-1111-4111-8111-111111111111'
     const newerId = '22222222-2222-4222-8222-222222222222'
@@ -236,10 +259,11 @@ describe('ProjectCard', () => {
     const summaries = await screen.findByRole('list', {
       name: 'Recent conversation summaries',
     })
-    expect(within(summaries).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Change to 9 mm',
-      'Make it blue',
-    ])
+    expect(
+      within(summaries)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual(['Change to 9 mm', 'Make it blue'])
   })
 
   beforeEach(() => {
@@ -248,10 +272,13 @@ describe('ProjectCard', () => {
     fileOperations.readFile.mockResolvedValue(new Uint8Array())
     createObjectURLMock = vi.fn(() => 'blob:thumbnail')
     revokeObjectURLMock = vi.fn()
-    vi.stubGlobal('URL', class extends NativeURL {
-      static createObjectURL = createObjectURLMock
-      static revokeObjectURL = revokeObjectURLMock
-    })
+    vi.stubGlobal(
+      'URL',
+      class extends NativeURL {
+        static createObjectURL = createObjectURLMock
+        static revokeObjectURL = revokeObjectURLMock
+      }
+    )
     intersectionObservers.clear()
     vi.stubGlobal(
       'IntersectionObserver',

@@ -138,7 +138,9 @@ describe('project-backed Zookeeper conversations', () => {
     })
 
     const reopened = store()
-    await expect(reopened.getProjectConversationSummaries(projectId)).resolves.toEqual(
+    await expect(
+      reopened.getProjectConversationSummaries(projectId)
+    ).resolves.toEqual(
       new Map([
         [conversationId, 'Make the bracket blue'],
         [replacementId, 'Change the thickness to 9 mm'],
@@ -146,9 +148,9 @@ describe('project-backed Zookeeper conversations', () => {
     )
 
     await reopened.deleteProjectConversationId(projectId)
-    await expect(reopened.getProjectConversationSummaries(projectId)).resolves.toEqual(
-      new Map()
-    )
+    await expect(
+      reopened.getProjectConversationSummaries(projectId)
+    ).resolves.toEqual(new Map())
   })
 
   it('imports the legacy ID without changing mappings for this or unopened projects', async () => {
