@@ -12,6 +12,11 @@ import { getParentAbsolutePath } from '@src/lib/paths'
 import type { Project } from '@src/lib/project'
 import { reportRejection, trap } from '@src/lib/trap'
 import { ZookeeperEditPatchHistory } from '@src/lib/zookeeper/registry/legacy/ZookeeperEditPatchHistory'
+import {
+  getConversationStatus,
+  getLatestConversationQuestion,
+  type ConversationStatus,
+} from '@src/lib/zookeeper/conversationStatus'
 import { ZookeeperFileRequestProcessor } from '@src/lib/zookeeper/registry/legacy/ZookeeperFileRequestProcessor'
 import type { ZookeeperConversationStore } from '@src/lib/zookeeper/zookeeperConversationStore'
 import {
@@ -61,6 +66,14 @@ export interface QueuedMessage {
 
 export interface ZookeeperSessionController {
   readonly actor: ZookeeperManagerActor
+  readonly conversationIds: ReadonlySignal<readonly string[]>
+  readonly currentConversationId: ReadonlySignal<string | undefined>
+  readonly currentStatus: ReadonlySignal<ConversationStatus>
+  readonly currentQuestion: ReadonlySignal<string | undefined>
+  readonly conversationStatuses: ReadonlySignal<
+    ReadonlyMap<string, ConversationStatus>
+  >
+  readonly conversationQuestions: ReadonlySignal<ReadonlyMap<string, string>>
   readonly isClearingChat: ReadonlySignal<boolean>
   readonly isResumingInterruptedTurn: ReadonlySignal<boolean>
   readonly projectPath: string
@@ -69,6 +82,8 @@ export interface ZookeeperSessionController {
   cancel(): void
   checkBillingAccess(): void
   clearConversation(): Promise<void>
+  startConversation(): Promise<void>
+  openConversation(conversationId: string): Promise<void>
   dispose(): Promise<void>
   reconnect(): void
   rebindEditor(kclManager: KclManager): Promise<void>
@@ -120,6 +135,32 @@ class SessionController implements ZookeeperSessionController {
   readonly actor: ZookeeperManagerActor
   readonly projectPath: string
 
+  private readonly conversationIdsSignal = signal<readonly string[]>([])
+  readonly conversationIds: ReadonlySignal<readonly string[]> =
+    this.conversationIdsSignal
+  private readonly currentConversationIdSignal = signal<string | undefined>(
+    undefined
+  )
+  readonly currentConversationId: ReadonlySignal<string | undefined> =
+    this.currentConversationIdSignal
+  private readonly currentStatusSignal = signal<ConversationStatus>('idle')
+  readonly currentStatus: ReadonlySignal<ConversationStatus> =
+    this.currentStatusSignal
+  private readonly currentQuestionSignal = signal<string | undefined>(undefined)
+  readonly currentQuestion: ReadonlySignal<string | undefined> =
+    this.currentQuestionSignal
+  private readonly conversationStatusesSignal = signal<
+    ReadonlyMap<string, ConversationStatus>
+  >(new Map())
+  readonly conversationStatuses: ReadonlySignal<
+    ReadonlyMap<string, ConversationStatus>
+  > = this.conversationStatusesSignal
+  private readonly conversationQuestionsSignal = signal<
+    ReadonlyMap<string, string>
+  >(new Map())
+  readonly conversationQuestions: ReadonlySignal<ReadonlyMap<string, string>> =
+    this.conversationQuestionsSignal
+
   private readonly queueSignal = signal<QueuedMessage[]>([])
   readonly queue: ReadonlySignal<readonly QueuedMessage[]> = this.queueSignal
 
@@ -163,8 +204,7 @@ class SessionController implements ZookeeperSessionController {
   private stopFileWriteProgressEffect: (() => void) | undefined
   private finishRebindWait: (() => void) | undefined
   private rebindInFlight: Promise<void> | undefined
-  private readonly fileWriteToastId =
-    `zookeeper-file-write:${crypto.randomUUID()}`
+  private readonly fileWriteToastId = `zookeeper-file-write:${crypto.randomUUID()}`
   private wasPromptRunning = false
 
   private cloudRefreshQueue: Promise<void> = Promise.resolve()
@@ -479,7 +519,25 @@ class SessionController implements ZookeeperSessionController {
     this.continueCheck(snapshot, true)
   }
 
-  async clearConversation() {
+  clearConversation() {
+    return this.switchConversation(undefined, true)
+  }
+
+  startConversation() {
+    return this.switchConversation(undefined, false)
+  }
+
+  openConversation(conversationId: string) {
+    if (!this.conversationIdsSignal.peek().includes(conversationId)) {
+      return Promise.resolve()
+    }
+    return this.switchConversation(conversationId, false)
+  }
+
+  private async switchConversation(
+    conversationId: string | undefined,
+    clearHistory: boolean
+  ) {
     if (!this.active || this.isClearingChatSignal.peek()) {
       return
     }
@@ -502,7 +560,7 @@ class SessionController implements ZookeeperSessionController {
     const projectId = this.projectId
 
     try {
-      if (projectId !== undefined && projectId !== uuidNIL) {
+      if (clearHistory && projectId !== undefined && projectId !== uuidNIL) {
         await this.trackPersistence(
           this.deps.conversationStore.deleteProjectConversationId(projectId)
         )
@@ -528,7 +586,16 @@ class SessionController implements ZookeeperSessionController {
     this.steeredId = null
     this.queueSignal.value = []
     this.lookupLoaded = true
-    this.savedConversationId = undefined
+    this.savedConversationId = conversationId
+    this.lastSavedConversationId = conversationId
+    this.currentConversationIdSignal.value = conversationId
+    this.currentStatusSignal.value = 'idle'
+    this.currentQuestionSignal.value = undefined
+    if (clearHistory) {
+      this.conversationIdsSignal.value = []
+      this.conversationStatusesSignal.value = new Map()
+      this.conversationQuestionsSignal.value = new Map()
+    }
 
     let startingFreshConversation = false
     const startFreshConversation = () => {
@@ -550,7 +617,7 @@ class SessionController implements ZookeeperSessionController {
         this.actor.send({
           type: ZookeeperManagerTransitions.CacheSetupAndConnect,
           refParentSend: this.actor.send,
-          conversationId: undefined,
+          conversationId,
         })
         this.isClearingChatSignal.value = false
         this.reconcileReconnect(this.actor.getSnapshot())
@@ -725,6 +792,31 @@ class SessionController implements ZookeeperSessionController {
       return
     }
 
+    if (!this.isClearingChatSignal.peek()) {
+      this.currentConversationIdSignal.value = snapshot.context.conversationId
+      const conversation = snapshot.context.conversation
+      const status = conversation ? getConversationStatus(conversation) : 'idle'
+      const question = conversation
+        ? getLatestConversationQuestion(conversation)
+        : undefined
+      this.currentStatusSignal.value = status
+      this.currentQuestionSignal.value = question
+      const id = snapshot.context.conversationId
+      if (id && conversation) {
+        if (this.conversationStatusesSignal.peek().get(id) !== status) {
+          const statuses = new Map(this.conversationStatusesSignal.peek())
+          statuses.set(id, status)
+          this.conversationStatusesSignal.value = statuses
+        }
+        if (this.conversationQuestionsSignal.peek().get(id) !== question) {
+          const questions = new Map(this.conversationQuestionsSignal.peek())
+          if (question) questions.set(id, question)
+          else questions.delete(id)
+          this.conversationQuestionsSignal.value = questions
+        }
+      }
+    }
+
     if (snapshot.context.setupFailed) {
       this.autoResumeAfterDisconnect = false
     } else if (
@@ -863,6 +955,12 @@ class SessionController implements ZookeeperSessionController {
       .saveProjectConversationId({ projectId, conversationId })
       .then(() => {
         this.lastSavedConversationId = conversationId
+        if (!this.conversationIdsSignal.peek().includes(conversationId)) {
+          this.conversationIdsSignal.value = [
+            ...this.conversationIdsSignal.peek(),
+            conversationId,
+          ]
+        }
       }, reportRejection)
       .finally(() => this.savingConversationIds.delete(conversationId))
     void this.trackPersistence(operation)
@@ -902,6 +1000,16 @@ class SessionController implements ZookeeperSessionController {
       finish(undefined)
       return
     }
+
+    const list = this.deps.conversationStore
+      .getProjectConversationIds(projectId)
+      .then((conversationIds) => {
+        if (this.active) {
+          this.conversationIdsSignal.value = conversationIds
+        }
+      })
+      .catch(reportRejection)
+    void this.trackPersistence(list)
 
     const lookup = this.deps.conversationStore
       .getProjectConversationId(projectId)

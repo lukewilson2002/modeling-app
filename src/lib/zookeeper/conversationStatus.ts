@@ -1,6 +1,24 @@
 import type { Conversation } from '@src/lib/zookeeper/zookeeperManagerMachine'
 
-export type ConversationStatus = 'idle' | 'working' | 'complete' | 'error'
+export type ConversationStatus =
+  | 'idle'
+  | 'working'
+  | 'complete'
+  | 'question'
+  | 'error'
+
+export function getLatestConversationQuestion(
+  conversation: Conversation
+): string | undefined {
+  const lastMessage = conversation.exchanges.at(-1)?.responses.at(-1)
+  if (!lastMessage || !('end_of_stream' in lastMessage)) {
+    return undefined
+  }
+  const response = lastMessage.end_of_stream.whole_response?.trim()
+  return response?.split('\n').some((line) => line.trimEnd().endsWith('?'))
+    ? response
+    : undefined
+}
 
 export function getConversationStatus(
   conversation: Conversation
@@ -18,7 +36,7 @@ export function getConversationStatus(
     return 'error'
   }
   if ('end_of_stream' in lastMessage) {
-    return 'complete'
+    return getLatestConversationQuestion(conversation) ? 'question' : 'complete'
   }
   return 'working'
 }

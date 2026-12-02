@@ -170,7 +170,7 @@ export const ZookeeperConversationPane = (props: {
           dismissButtonText="Keep current chat"
           onConfirm={() => {
             setIsConfirmingClearChat(false)
-            void controller.clearConversation()
+            void controller.startConversation()
           }}
           onDismiss={() => setIsConfirmingClearChat(false)}
         >
@@ -180,8 +180,8 @@ export const ZookeeperConversationPane = (props: {
               : 'This will start a new conversation.'}
           </p>
           <p className="my-4">
-            Your current chat will no longer be accessible from this project.
-            Changes already made to project files will not be undone.
+            You can return to this chat from the conversation list. Changes
+            already made to project files will not be undone.
           </p>
         </DeleteConfirmationDialog>
       )}

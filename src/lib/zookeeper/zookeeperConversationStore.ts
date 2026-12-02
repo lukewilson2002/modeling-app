@@ -16,6 +16,7 @@ export type ZookeeperConversations = Map<string, string>
 
 export interface ZookeeperConversationStore {
   getProjectConversationId: (projectId: string) => Promise<string | undefined>
+  getProjectConversationIds: (projectId: string) => Promise<string[]>
   saveProjectConversationId: (args: {
     projectId: string
     conversationId: string
@@ -116,29 +117,36 @@ export const makeProjectZookeeperConversationStore = (
     }
   }
 
+  const readConversationIds = async (projectId: string) => {
+    const contents = await readProjectToml(projectId)
+    const saved = getZookeeperConversationMetadataFromProjectTomlContents(
+      contents,
+      environment
+    )
+    if (isErr(saved)) {
+      return Promise.reject(saved)
+    }
+    if (!saved.canMigrateLegacyConversation) {
+      return saved.conversationIds
+    }
+    const legacy = (await readZookeeperConversations(fileOperations)).get(
+      projectId
+    )
+    if (legacy !== undefined) {
+      await saveConversation(contents, legacy).catch(reportRejection)
+      return [legacy]
+    }
+    return saved.conversationIds
+  }
+
   return {
     getProjectConversationId(projectId) {
-      return serialize(async () => {
-        const contents = await readProjectToml(projectId)
-        const saved = getZookeeperConversationMetadataFromProjectTomlContents(
-          contents,
-          environment
-        )
-        if (isErr(saved)) {
-          return Promise.reject(saved)
-        }
-        const conversationId = saved.conversationIds.at(-1)
-        if (!saved.canMigrateLegacyConversation) {
-          return conversationId
-        }
-        const legacy = (await readZookeeperConversations(fileOperations)).get(
-          projectId
-        )
-        if (legacy !== undefined) {
-          await saveConversation(contents, legacy).catch(reportRejection)
-        }
-        return legacy
-      })
+      return serialize(async () =>
+        (await readConversationIds(projectId)).at(-1)
+      )
+    },
+    getProjectConversationIds(projectId) {
+      return serialize(() => readConversationIds(projectId))
     },
     saveProjectConversationId({ projectId, conversationId }) {
       return serialize(async () => {

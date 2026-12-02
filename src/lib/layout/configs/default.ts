@@ -4,7 +4,6 @@ import {
   EXPORT_PROJECT_ARCHIVE_ICON,
   EXPORT_PROJECT_ARCHIVE_LABEL,
 } from '@src/lib/constants'
-import { isDesktop } from '@src/lib/isDesktop'
 import { isMobile } from '@src/lib/isMobile'
 import {
   type Action,
@@ -98,8 +97,8 @@ const primaryPane: Layout = {
   label: 'left-toolbar',
   type: LayoutType.Panes,
   side: isMobile() ? 'block-end' : 'inline-end',
-  activeIndices: isDesktop() ? [0, 2] : [0],
-  sizes: isDesktop() ? [50, 50] : [100],
+  activeIndices: isMobile() ? [0] : [],
+  sizes: isMobile() ? [100] : [],
   splitOrientation: 'block',
   children: [
     featureTreePaneConfig,

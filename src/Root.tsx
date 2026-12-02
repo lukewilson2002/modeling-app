@@ -23,19 +23,27 @@ function RootLayout() {
         <RouteProvider>
           <Auth>
             <AppStateProvider>
-              <div className="flex h-screen w-screen overflow-hidden">
+              <div className="relative h-screen w-screen overflow-hidden">
+                <Outlet />
                 {rails
                   .filter((rail) => rail.side === 'start')
                   .map(({ id, Component }) => (
-                    <Component key={id} />
+                    <div
+                      key={id}
+                      className="absolute bottom-8 left-0 top-10 z-20"
+                    >
+                      <Component />
+                    </div>
                   ))}
-                <div className="min-w-0 flex-1 overflow-hidden">
-                  <Outlet />
-                </div>
                 {rails
                   .filter((rail) => rail.side === 'end')
                   .map(({ id, Component }) => (
-                    <Component key={id} />
+                    <div
+                      key={id}
+                      className="absolute bottom-8 right-0 top-10 z-20"
+                    >
+                      <Component />
+                    </div>
                   ))}
               </div>
             </AppStateProvider>

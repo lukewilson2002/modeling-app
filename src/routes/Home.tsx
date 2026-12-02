@@ -170,9 +170,9 @@ function useProjectLibraryDrag({
     (project: HomeProjectEntry | undefined, library: ProjectLibrary) =>
       Boolean(
         project &&
-          projectActions
-            .getDuplicateToLibraryTargets(project)
-            .some((target) => target.library.id === library.id)
+        projectActions
+          .getDuplicateToLibraryTargets(project)
+          .some((target) => target.library.id === library.id)
       ),
     [projectActions]
   )
@@ -635,12 +635,9 @@ const Home = () => {
   return (
     <div className="relative flex flex-col items-stretch h-screen w-full overflow-hidden">
       <AppHeader nativeFileMenuCreated={nativeFileMenuCreated} />
-      <div className="overflow-hidden self-stretch w-full flex-1 home-layout max-w-4xl lg:max-w-5xl xl:max-w-7xl px-4 mx-auto mt-8 lg:mt-24 lg:px-0">
-        <aside
-          data-testid="home-sidebar"
-          className="grid sm:grid-cols-2 lg:col-start-3 lg:row-span-2 lg:mb-12 lg:flex flex-col justify-between xl:col-start-4"
-        >
-          <ul className="flex flex-col">
+      <div className="overflow-hidden self-stretch w-full flex-1 home-layout max-w-7xl px-4 mx-auto mt-8 lg:mt-12 lg:px-8">
+        <aside data-testid="home-sidebar" className="contents">
+          <ul className="order-1 flex flex-wrap gap-2 lg:col-start-1 lg:row-start-1">
             {needsToOnboard(onboardingStatus) && (
               <li className="flex group">
                 <ActionButton
@@ -718,7 +715,8 @@ const Home = () => {
               </ActionButton>
             </li>
           </ul>
-          <ul className="flex flex-col">
+          <ul className="order-4 flex min-h-0 flex-col overflow-y-auto border-t b-4 pt-4 lg:col-start-2 lg:row-start-1 lg:row-span-3 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+            <li className="mb-4 text-xl font-semibold">Notices</li>
             <li className="contents">
               <Announcements token={apiToken} />
             </li>
@@ -802,9 +800,9 @@ const Home = () => {
               />
             ) : undefined
           }
-          className="lg:col-start-1 lg:col-end-3 xl:col-end-4"
+          className="order-2 lg:col-start-1 lg:row-start-2"
         />
-        <div className="home-project-list min-h-0 lg:col-start-1 lg:col-end-3 xl:col-end-4">
+        <div className="home-project-list order-3 min-h-0 lg:col-start-1 lg:row-start-3">
           {libraryId ? (
             <ProjectGrid
               projectShellEnabled={projectShellEnabled}
@@ -930,6 +928,7 @@ function ProjectLibraryOverview({
       ).toSorted(sortProjects),
     }))
     .filter(({ projects }) => query.length === 0 || projects.length > 0)
+  const sharedRows = libraryRows.filter(({ library }) => library.organizationId)
   const initiallyLoading = !projectsLoaded && projects.length === 0
   const renderLibraryRow = ({
     library,
@@ -960,7 +959,9 @@ function ProjectLibraryOverview({
     title: string,
     actions?: ReactNode
   ) => {
-    const rows = libraryRows.filter(({ library }) => library.type === type)
+    const rows = libraryRows.filter(
+      ({ library }) => library.type === type && !library.organizationId
+    )
     return (
       <section
         key={type}
@@ -1004,6 +1005,14 @@ function ProjectLibraryOverview({
               ? ', ready to make your first one?'
               : ` with the search term "${query}"`}
           </p>
+        )}
+        {sharedRows.length > 0 && (
+          <section aria-label="Shared Projects" className="border-b b-4 pb-6">
+            <h2 className="mb-4 text-2xl font-bold">Shared Projects</h2>
+            <div className="flex flex-col gap-8">
+              {sharedRows.map(renderLibraryRow)}
+            </div>
+          </section>
         )}
         {libraries.some(
           ({ type }) => type === DIRECTORY_PROJECT_LIBRARY_TYPE
