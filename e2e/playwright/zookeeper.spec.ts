@@ -209,6 +209,16 @@ test.describe(
             page.getByTestId('ml-request-chat-bubble')
           ).toContainText('This is a test prompt')
         })
+
+        await test.step('Return to Home without a modeling rail', async () => {
+          await page.getByRole('link', { name: 'Projects', exact: true }).click()
+          await expect(page.getByTestId('home-section')).toBeVisible()
+          await expect(
+            page.getByRole('complementary', {
+              name: 'Zookeeper conversations',
+            })
+          ).not.toBeVisible()
+        })
       }
     )
   }
