@@ -278,7 +278,7 @@ export function ZookeeperAppRail({
     }
   }, [activePath, open.value, selected])
 
-  if (!app.auth.isLoggedIn.value || (entries.length === 0 && !activePath)) {
+  if (!app.auth.isLoggedIn.value || !activePath) {
     return null
   }
 
