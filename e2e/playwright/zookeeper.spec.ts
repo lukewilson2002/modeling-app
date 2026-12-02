@@ -65,6 +65,18 @@ test.describe(
         const rail = page.getByRole('complementary', {
           name: 'Zookeeper conversations',
         })
+        const logo = rail.getByRole('img', { name: 'mlEphant' })
+        await expect(logo).toBeVisible()
+        await expect
+          .poll(() =>
+            logo.evaluate(
+              (element) =>
+                element instanceof HTMLVideoElement &&
+                !element.paused &&
+                element.currentTime > 0
+            )
+          )
+          .toBe(true)
         const sceneElement = page.getByTestId('stream')
         await sceneElement.hover({ position: { x: 600, y: 300 } })
         const compactBounds = await rail.boundingBox()
